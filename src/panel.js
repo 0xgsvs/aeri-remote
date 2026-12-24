@@ -50,6 +50,8 @@ let lyrics = { key: null, status: 'idle', data: null, error: null }
 let lyricsSeq = 0
 let lyricsRenderedKey = null
 let lyricsActiveIndex = -2
+let lyricsFollow = true
+let lyricsIgnoreScrollUntil = 0
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 function esc(value) {
@@ -107,7 +109,7 @@ function trackKey(snapshot) {
 function renderOffline() {
   const connecting = state.connection === 'connecting'
   return `
-    <div class="panel">
+    <div class="panel offline">
       <div class="head">
         <div class="head-left"><h1>Aeri</h1></div>
         <span class="badge${connecting ? '' : ' warning'}">${connecting ? 'Connecting' : 'Not connected'}</span>
@@ -195,7 +197,10 @@ function buildConnectedSkeleton() {
       </div>
 
       <div class="lyrics-section" id="lyrics-section">
-        <div class="section-title">Lyrics</div>
+        <div class="lyrics-head">
+          <div class="section-title">Lyrics</div>
+          <button class="btn sync" id="sync-lyrics" type="button" data-act="sync-lyrics" title="Scroll back to the current lyric line" hidden>${ICON.refresh}<span>Sync lyrics</span></button>
+        </div>
         <div class="lyrics" id="lyrics"></div>
       </div>
     </div>`
@@ -211,10 +216,22 @@ function buildConnectedSkeleton() {
   lastSeekMax = ''
   lastSeekValue = ''
   lastActionError = ''
+  lyricsFollow = true
+  lyricsIgnoreScrollUntil = 0
   const coverBox = $('cover')
   if (coverBox) coverBox.dataset.coverVersion = ''
   lyricsRenderedKey = null
   lyricsActiveIndex = -2
+  const lyricsBox = $('lyrics')
+  if (lyricsBox) {
+    lyricsBox.addEventListener('scroll', onLyricsScroll, { passive: true })
+    lyricsBox.addEventListener('wheel', markLyricsUnfollowed, { passive: true })
+    lyricsBox.addEventListener('touchmove', markLyricsUnfollowed, { passive: true })
+    lyricsBox.addEventListener('pointerdown', (event) => {
+      if (event.target === lyricsBox) markLyricsUnfollowed()
+    })
+  }
+  updateSyncVisibility()
 }
 
 /* ------------------------------------------------------------------ connected updates */
@@ -285,7 +302,11 @@ function updateQueue(snapshot) {
   if (sig === queueSig) return
   queueSig = sig
   const queue = $('queue')
-  if (queue) queue.innerHTML = queueMarkup(items)
+  if (queue) {
+    const scrollTop = queue.scrollTop
+    queue.innerHTML = queueMarkup(items)
+    queue.scrollTop = scrollTop
+  }
   const more = $('queue-more')
   if (more) {
     const extra = items.length - 20
@@ -470,6 +491,9 @@ function renderLyrics() {
   if (!box) return
   lyricsRenderedKey = lyrics.key
   lyricsActiveIndex = -2
+  lyricsFollow = true
+  lyricsIgnoreScrollUntil = 0
+  updateSyncVisibility()
   if (lyrics.status === 'idle' || lyrics.status === 'loading') {
     box.innerHTML = '<p class="empty">Looking up lyrics…</p>'
     return
@@ -500,6 +524,54 @@ function renderLyrics() {
   }
 }
 
+function lyricsFollowable() {
+  return (
+    detail &&
+    lyrics.status === 'loaded' &&
+    Boolean(lyrics.data?.found) &&
+    Boolean(lyrics.data?.synced) &&
+    Array.isArray(lyrics.data?.lines) &&
+    lyrics.data.lines.length > 0
+  )
+}
+
+function updateSyncVisibility() {
+  const button = $('sync-lyrics')
+  if (!button) return
+  button.hidden = !(lyricsFollowable() && !lyricsFollow)
+}
+
+function markLyricsUnfollowed() {
+  if (!lyricsFollow || !lyricsFollowable()) return
+  lyricsFollow = false
+  updateSyncVisibility()
+}
+
+function onLyricsScroll() {
+  if (performance.now() < lyricsIgnoreScrollUntil) return
+  markLyricsUnfollowed()
+}
+
+function scrollLyricsTo(line, smooth) {
+  const box = $('lyrics')
+  if (!box || !line) return
+  const boxRect = box.getBoundingClientRect()
+  const lineRect = line.getBoundingClientRect()
+  const max = Math.max(0, box.scrollHeight - box.clientHeight)
+  const target = Math.max(
+    0,
+    Math.min(max, box.scrollTop + (lineRect.top - boxRect.top) - (box.clientHeight - lineRect.height) / 2)
+  )
+  if (Math.abs(target - box.scrollTop) < 1) return
+  lyricsIgnoreScrollUntil = performance.now() + (smooth ? 900 : 200)
+  try {
+    if (smooth && typeof box.scrollTo === 'function') box.scrollTo({ top: target, behavior: 'smooth' })
+    else box.scrollTop = target
+  } catch {
+    box.scrollTop = target
+  }
+}
+
 function updateLyricsActive(force = false) {
   if (!detail || !lyrics || lyrics.status !== 'loaded' || !lyrics.data?.found || !lyrics.data.synced) {
     return
@@ -521,7 +593,7 @@ function updateLyricsActive(force = false) {
     const line = document.querySelector(`.lyric-line[data-line="${active}"]`)
     if (line) {
       line.classList.add('active')
-      line.scrollIntoView({ block: 'nearest' })
+      if (lyricsFollow) scrollLyricsTo(line, !force)
     }
   }
 }
@@ -580,7 +652,12 @@ function setDetail(next) {
       now.setAttribute('aria-expanded', String(detail))
       now.title = detail ? 'Back to Up next' : 'Show song details and lyrics'
     }
-    if (detail) ensureLyrics(state.snapshot)
+    if (detail) {
+      lyricsFollow = true
+      updateSyncVisibility()
+      ensureLyrics(state.snapshot)
+      updateLyricsActive(true)
+    }
   }
   update()
 }
@@ -640,7 +717,17 @@ app.addEventListener('click', (event) => {
     if (Number.isFinite(value)) void send(id ? { cmd: 'remove', value, id } : { cmd: 'remove', value })
     return
   }
+  if (act === 'sync-lyrics') {
+    lyricsFollow = true
+    updateSyncVisibility()
+    const active = lyricsActiveIndex >= 0 ? document.querySelector(`.lyric-line[data-line="${lyricsActiveIndex}"]`) : null
+    const line = active || document.querySelector('.lyric-line')
+    if (line) scrollLyricsTo(line, true)
+    return
+  }
   if (act === 'lyric-seek') {
+    lyricsFollow = true
+    updateSyncVisibility()
     const value = Number(target.getAttribute('data-time'))
     if (Number.isFinite(value) && value >= 0) void send({ cmd: 'seek', value })
     return

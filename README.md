@@ -19,12 +19,15 @@ running on the same computer even when your Orca workspaces live in WSL.
   position), play/pause, previous/next, seek slider, volume slider, shuffle/repeat, like/dislike,
   and the Up next queue (click a row to jump to it, reorder with up/down, or remove it).
 - **Expanded now-playing view:** click the current song (cover/title) to expand it: large centered
-  cover, title/artist/album card below, and lyrics in place of Up next. Click the song or Back
-  (or press the header back button) to return to Up next. The choice is remembered in the panel's
-  localStorage, so a remounted panel returns to the same view.
+  cover, title/artist/album card below, and lyrics in place of Up next. The now-playing card and
+  playback controls stay fixed while the Up next queue or lyrics scroll independently. Click the
+  song or Back (or press the header back button) to return to Up next. The choice is remembered in
+  the panel's localStorage, so a remounted panel returns to the same view.
 - **Lyrics:** fetched lazily only when the expanded view is open, from [LRCLIB](https://lrclib.net)
   (synced LRC lines highlight and scroll with playback; click a line to seek; plain lyrics shown
-  when no synced version exists).
+  when no synced version exists). The cover and controls stay visible while lyrics scroll. If you
+  manually scroll away from the active line, auto-follow pauses and a **Sync lyrics** button
+  appears to jump back to the current line and resume following.
 - **Status bar item:** `♪ Song` / `‖ Song`, click to play or pause; shows `aeri off` with a setup
   tooltip when Aeri is not reachable.
 - **Commands and shortcuts** (all remappable in Orca Settings → Shortcuts / `~/.orca/keybindings.json`):
