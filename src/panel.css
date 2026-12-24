@@ -496,7 +496,7 @@ input[type="range"]:focus-visible {
 
 .search-input:focus-visible {
   outline: 2px solid var(--orca-ring, #6b9cff);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .search-note {

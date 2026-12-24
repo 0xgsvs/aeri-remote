@@ -17,7 +17,9 @@ const ICON = {
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   remove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
-  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l9 7-9 7z"/><path d="M18 5v14"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
 }
 
 const DETAIL_KEY = 'aeri.detail'
@@ -650,7 +652,9 @@ function searchResultsMarkup(results) {
             </span>
           </button>
           <span class="track-tools">
+            <button class="tool" type="button" data-act="search-play-next" data-id="${esc(item.id)}" data-title="${esc(title)}" aria-label="Play ${esc(title)} next" title="Play next">${ICON.playNext}</button>
             <button class="tool" type="button" data-act="search-enqueue" data-id="${esc(item.id)}" data-title="${esc(title)}" aria-label="Add ${esc(title)} to queue" title="Add to queue">${ICON.plus}</button>
+            <button class="tool" type="button" data-act="search-copy" data-id="${esc(item.id)}" data-title="${esc(title)}" aria-label="Copy link to ${esc(title)}" title="Copy link">${ICON.link}</button>
           </span>
         </div>`
     })
@@ -686,6 +690,39 @@ function renderSearchView() {
     note.hidden = !searchNotice
   }
   renderSearchResults()
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // fall through to the selection-based copy
+  }
+  try {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.left = '-9999px'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    const copied = typeof document.execCommand === 'function' && document.execCommand('copy')
+    area.remove()
+    return Boolean(copied)
+  } catch {
+    return false
+  }
+}
+
+async function copySearchLink(id, title) {
+  const copied = await copyText(`https://music.youtube.com/watch?v=${id}`)
+  showSearchNotice(
+    copied ? `Copied link for “${title}”` : 'Could not copy the link to the clipboard.'
+  )
 }
 
 function showSearchNotice(message) {
@@ -897,12 +934,27 @@ app.addEventListener('click', (event) => {
     setSearchOpen(false)
     return
   }
+  if (act === 'search-play-next') {
+    const id = target.getAttribute('data-id') || ''
+    if (!id) return
+    const title = target.getAttribute('data-title') || 'Song'
+    void send({ cmd: 'enqueue', value: id, next: true })
+    showSearchNotice(`“${title}” will play next`)
+    return
+  }
   if (act === 'search-enqueue') {
     const id = target.getAttribute('data-id') || ''
     if (!id) return
     const title = target.getAttribute('data-title') || 'Song'
     void send({ cmd: 'enqueue', value: id, next: false })
     showSearchNotice(`Added “${title}” to queue`)
+    return
+  }
+  if (act === 'search-copy') {
+    const id = target.getAttribute('data-id') || ''
+    if (!id) return
+    const title = target.getAttribute('data-title') || 'Song'
+    void copySearchLink(id, title)
     return
   }
   if (act === 'jump') {
