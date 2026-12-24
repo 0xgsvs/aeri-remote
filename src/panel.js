@@ -824,11 +824,10 @@ function searchBrowseMarkup(view) {
       ${subtitle ? `<div class="search-card-meta">${esc(subtitle)}</div>` : ''}
     </div>
     ${searchGroup(
-      data.kind === 'artist' ? 'artist-songs' : 'album-songs',
+      `browse-${data.kind}-${data.id}-songs`,
       data.kind === 'artist' ? 'Top songs' : 'Songs',
       list,
-      allSongsAction,
-      false
+      allSongsAction
     )}
     ${extraSections}`
 }
