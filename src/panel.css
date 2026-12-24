@@ -527,6 +527,122 @@ input[type="range"]:focus-visible {
   display: none;
 }
 
+.search-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--orca-radius, 8px);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.search-play:hover {
+  background: var(--orca-secondary, rgba(255, 255, 255, 0.12));
+}
+
+.search-play:focus-visible {
+  outline: 2px solid var(--orca-ring, #6b9cff);
+  outline-offset: -2px;
+}
+
+.search-title {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: var(--orca-radius, 8px);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-title:hover .track-title {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.search-title:focus-visible {
+  outline: 2px solid var(--orca-ring, #6b9cff);
+  outline-offset: -2px;
+}
+
+.search-detail {
+  display: none;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+.search-section.detail .search-detail {
+  display: flex;
+}
+
+.search-detail-head {
+  display: flex;
+  flex: none;
+}
+
+.btn.search-back {
+  min-height: 26px;
+  padding: 2px 9px 2px 5px;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.btn.search-back svg {
+  width: 14px;
+  height: 14px;
+}
+
+.search-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 12px;
+  border: 1px solid var(--orca-border, rgba(255, 255, 255, 0.14));
+  border-radius: var(--orca-radius, 8px);
+  background: var(--orca-card, rgba(255, 255, 255, 0.04));
+}
+
+.search-card-title {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.search-card-artist {
+  color: var(--orca-muted-foreground, rgba(255, 255, 255, 0.62));
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.search-card-meta {
+  color: var(--orca-muted-foreground, rgba(255, 255, 255, 0.62));
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.search-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .track-row {
   display: flex;
   align-items: center;

@@ -24,10 +24,11 @@ running on the same computer even when your Orca workspaces live in WSL.
   song or Back (or press the header back button) to return to Up next. The choice is remembered in
   the panel's localStorage, so a remounted panel returns to the same view.
 - **Song search:** click the magnifier in the panel header to search YouTube Music for songs.
-  Results show title, artist, album and duration. Click a result to play it now; the row tools
-  offer **Play next**, **Add to queue** and **Copy link**. Press Esc or the magnifier again to
-  return to Up next / lyrics. Search uses YouTube Music's public catalog, so it does not need your
-  Aeri account; playback and queueing still go through Aeri.
+  Results show title, artist, album and duration. The play button on the left plays a result now;
+  the row tools offer **Play next** and **Add to queue**. Click a song's title to open its details
+  sub-tab with the same actions (Play now / Play next / Add to queue). Press Esc or the magnifier
+  again to return to Up next / lyrics. Search uses YouTube Music's public catalog, so it does not
+  need your Aeri account; playback and queueing still go through Aeri.
 - **Lyrics:** fetched lazily only when the expanded view is open, from [LRCLIB](https://lrclib.net)
   (synced LRC lines highlight and scroll with playback; click a line to seek; plain lyrics shown
   when no synced version exists). The cover and controls stay visible while lyrics scroll. If you
