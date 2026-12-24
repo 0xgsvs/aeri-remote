@@ -19,8 +19,9 @@ running on the same computer even when your Orca workspaces live in WSL.
   play/pause, previous/next, seek slider, volume slider, shuffle/repeat, like/dislike, and the
   Up next queue (click a row to jump to it, reorder with up/down, or remove it). Up next lists
   every queued song Aeri's remote snapshot carries (up to 50).
-- **Expanded now-playing view:** click the current song (cover/title) to expand it: large centered
-  cover, title/artist/album card below, and lyrics in place of Up next. The now-playing card and
+- **Expanded now-playing view:** click the current song (cover/title) to open the expanded view:
+  large cover with title/artist/album next to it on wider panels (or centered below on narrow
+  panels), and lyrics in place of Up next. The now-playing card and
   playback controls stay fixed while the Up next queue or lyrics scroll independently. Click the
   song or Back (or press the header back button) to return to Up next. The choice is remembered in
   the panel's localStorage, so a remounted panel returns to the same view.
