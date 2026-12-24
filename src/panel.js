@@ -1512,10 +1512,12 @@ app.addEventListener('click', (event) => {
   if (act === 'search-play') {
     const id = target.getAttribute('data-id') || ''
     if (!id) return
+    const track = findSearchTrack(id)
+    const title = track?.title || 'Song'
     pendingPlayId = id
     pendingPlayUntil = Date.now() + 15000
     void send({ cmd: 'enqueue', value: id, next: true })
-    setSearchOpen(false)
+    showSearchNotice(`Playing “${title}” now`)
     return
   }
   if (act === 'search-play-next') {

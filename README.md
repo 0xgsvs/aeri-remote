@@ -33,7 +33,7 @@ running on the same computer even when your Orca workspaces live in WSL.
   Music for songs, albums and artists, and use the clear **×** to return to Up next / lyrics.
   Results are grouped into **Albums**, **Songs**, **Artists** and **Playlists** sections (click a
   section heading to fold/unfold it; with Show all for songs; Top songs and album track lists fold
-  too). The play button on the left plays a song now; the
+  too). The play button on the left plays a song now without closing the search results; the
   row tools offer **Play next** and **Add to queue**. Click a song's title to open its details
   sub-tab, where the artist and album names are clickable; artist pages show their albums and
   singles/EPs with **Show all** buttons and a **Show all** button for all songs, album and
