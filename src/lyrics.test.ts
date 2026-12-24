@@ -87,7 +87,44 @@ test('fetches lyrics from LRCLIB and parses the best match', async () => {
   assert.equal(result.source, 'lrclib')
   assert.deepEqual(result.lines, [{ time: 2, text: 'Hello' }])
   assert.ok(asked.length >= 1)
-  assert.ok(asked[0].includes('track_name=Song'))
+  assert.ok(asked.some((url) => url.includes('track_name=Song')))
+})
+
+test('fetches word-timed lyrics from the Better Lyrics stream first', async () => {
+  const seen: { url: string; body: string }[] = []
+  const sse = [
+    'event: metadata',
+    'data: {"song":"Song","artist":"Artist","duration":"20","videoId":"abc123def45"}',
+    '',
+    'event: provider',
+    'data: {"provider":"golyrics","results":{"lyrics":"{\\"ttml\\":\\"<tt xml:lang=\\\\\\"en\\\\\\"><body><p begin=\\\\\\"1.0\\\\\\" end=\\\\\\"3.0\\\\\\"><span begin=\\\\\\"1.0\\\\\\" end=\\\\\\"1.5\\\\\\">Hel</span><span begin=\\\\\\"1.5\\\\\\" end=\\\\\\"2.5\\\\\\">lo</span></p></body></tt>\\"}"}}',
+    '',
+    'event: done',
+    'data: {}',
+    ''
+  ].join('\n')
+  const fakeFetch = (async (url: string, init?: RequestInit) => {
+    seen.push({ url, body: String(init?.body || '') })
+    return {
+      ok: true,
+      text: async () => sse
+    }
+  }) as unknown as typeof fetch
+  const result = await fetchLyrics(
+    { id: 'abc123def45', title: 'Song', artist: 'Artist', album: null, duration: 20 },
+    fakeFetch
+  )
+  assert.equal(result.found, true)
+  assert.equal(result.source, 'aeri')
+  assert.equal(result.provider, 'Better Lyrics')
+  assert.equal(result.wordSynced, true)
+  assert.equal(result.lines.length, 1)
+  assert.equal(result.lines[0].words?.length, 2)
+  assert.equal(result.lines[0].words?.[0].text, 'Hel')
+  assert.equal(result.lines[0].words?.[0].start, 1)
+  assert.equal(result.lines[0].words?.[0].end, 1.5)
+  assert.match(seen[0].url, /lyrics\.aerimusic\.app/)
+  assert.match(seen[0].body, /videoId=abc123def45/)
 })
 
 test('reports no lyrics when LRCLIB has nothing or fails', async () => {

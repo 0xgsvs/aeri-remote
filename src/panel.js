@@ -58,6 +58,16 @@ let lyricsRenderedKey = null
 let lyricsActiveIndex = -2
 let lyricsFollow = true
 let lyricsIgnoreScrollUntil = 0
+let lyricTickTimer = 0
+let lyricClock = {
+  valid: false,
+  trackKey: '',
+  position: 0,
+  at: 0,
+  playing: false,
+  lastBase: 0,
+  lastBaseAt: 0
+}
 let searchOpen = false
 let searchQuery = ''
 let search = { query: '', status: 'idle', songs: [], albums: [], artists: [], playlists: [], error: null }
@@ -155,6 +165,8 @@ function renderOffline() {
 
 function updateOffline() {
   collectionJob = null
+  lyricClock.valid = false
+  stopLyricsTicker()
   const sig = `${state.connection}|${state.error || ''}|${actionError || ''}`
   if (sig === offlineSig && app.firstElementChild) return
   offlineSig = sig
@@ -407,6 +419,7 @@ function updateProgress() {
 function updateConnected() {
   if (!connectedBuilt || !$('panel')) buildConnectedSkeleton()
   const snapshot = state.snapshot
+  updateLyricClock(snapshot)
   const panel = $('panel')
   if (panel) {
     panel.classList.toggle('lyrics-open', lyricsOpen)
@@ -466,6 +479,7 @@ function updateConnected() {
   updateActionError()
   updateQueue(snapshot)
   if (lyricsOpen) ensureLyrics(snapshot)
+  updateLyricsTicker()
   updateProgress()
 }
 
@@ -534,19 +548,35 @@ function renderLyrics() {
     box.innerHTML = `<p class="empty">${esc(message)}</p>`
     return
   }
+  const provider = data.provider || 'LRCLIB'
+  const lineMarkup = (line, index) => {
+    const words = Array.isArray(line.words) && line.words.length > 0 ? line.words : null
+    const content = words
+      ? `<span class="lyric-words">${words
+          .map(
+            (word) =>
+              `<span class="lyric-word" data-start="${esc(word.start)}" data-end="${esc(word.end)}">${esc(word.text)}</span>`
+          )
+          .join('')}</span>`
+      : `<span class="lyric-text">${esc(line.text || ' ')}</span>`
+    const romanization = line.romanization
+      ? `<span class="lyric-romanization">${esc(line.romanization)}</span>`
+      : ''
+    const translation = line.translation
+      ? `<span class="lyric-translation">${esc(line.translation)}</span>`
+      : ''
+    return `<button class="lyric-line" type="button" data-act="lyric-seek" data-line="${index}" data-time="${esc(line.time)}">${content}${romanization}${translation}</button>`
+  }
   if (data.synced) {
     box.innerHTML = `<div class="lyrics-lines">${data.lines
-      .map(
-        (line, index) =>
-          `<button class="lyric-line" type="button" data-act="lyric-seek" data-line="${index}" data-time="${esc(line.time)}">${esc(line.text || ' ')}</button>`
-      )
-      .join('')}</div><p class="lyrics-credit">Lyrics from LRCLIB · click a line to seek</p>`
+      .map(lineMarkup)
+      .join('')}</div><p class="lyrics-credit">Lyrics from ${esc(provider)}${data.wordSynced ? ' · word-synced' : ''} · click a line to seek</p>`
   } else {
     box.innerHTML = `<div class="lyrics-lines plain">${data.lines
       .map((line) =>
         line.text ? `<p class="lyric-line plain">${esc(line.text)}</p>` : '<p class="lyric-line plain">&nbsp;</p>'
       )
-      .join('')}</div><p class="lyrics-credit">Lyrics from LRCLIB</p>`
+      .join('')}</div><p class="lyrics-credit">Lyrics from ${esc(provider)}</p>`
   }
 }
 
@@ -598,29 +628,169 @@ function scrollLyricsTo(line, smooth) {
   }
 }
 
+function updateLyricClock(snapshot) {
+  const now = performance.now()
+  const key = trackKey(snapshot)
+  const base = Math.max(0, Number(snapshot.position) || 0)
+  const playing = Boolean(snapshot.playing)
+  const duration = Number(snapshot.duration) || 0
+  const clamp = (value) => {
+    const max = duration > 0 ? duration : Number.POSITIVE_INFINITY
+    return Math.max(0, Math.min(max, value))
+  }
+  if (!lyricClock.valid || lyricClock.trackKey !== key) {
+    lyricClock = {
+      valid: true,
+      trackKey: key,
+      position: clamp(base),
+      at: now,
+      playing,
+      lastBase: base,
+      lastBaseAt: now
+    }
+    return
+  }
+  const elapsed = lyricClock.playing ? Math.max(0, (now - lyricClock.at) / 1000) : 0
+  const estimate = clamp(lyricClock.position + Math.min(3, elapsed))
+  const baseChanged = lyricClock.lastBase !== base
+  const baseJumpedQuickly = baseChanged && now - lyricClock.lastBaseAt < 650
+  if (baseChanged) {
+    lyricClock.lastBase = base
+    lyricClock.lastBaseAt = now
+  }
+  if (Date.now() < seekPendingUntil) {
+    lyricClock.playing = playing
+    return
+  }
+  if (baseJumpedQuickly || Math.abs(base - estimate) > 1.35) {
+    lyricClock.position = clamp(base)
+    lyricClock.at = now
+    lyricClock.playing = playing
+    return
+  }
+  if (playing) {
+    if (!lyricClock.playing) {
+      lyricClock.position = estimate
+      lyricClock.at = now
+    }
+    lyricClock.playing = true
+  } else {
+    lyricClock.position = estimate
+    lyricClock.at = now
+    lyricClock.playing = false
+  }
+}
+
+function currentLyricPosition() {
+  const snapshot = state.snapshot
+  if (!snapshot) return 0
+  if (!lyricClock.valid || lyricClock.trackKey !== trackKey(snapshot)) updateLyricClock(snapshot)
+  const now = performance.now()
+  const elapsed = lyricClock.playing ? Math.min(3, Math.max(0, (now - lyricClock.at) / 1000)) : 0
+  const duration = Number(snapshot.duration) || 0
+  const position = lyricClock.position + elapsed
+  const max = duration > 0 ? duration : Number.POSITIVE_INFINITY
+  return Math.max(0, Math.min(max, position))
+}
+
+function setLyricPosition(position) {
+  const snapshot = state.snapshot
+  if (!snapshot) return
+  const duration = Number(snapshot.duration) || 0
+  const max = duration > 0 ? duration : Number.POSITIVE_INFINITY
+  const value = Math.max(0, Math.min(max, Number(position) || 0))
+  lyricClock = {
+    valid: true,
+    trackKey: trackKey(snapshot),
+    position: value,
+    at: performance.now(),
+    playing: Boolean(snapshot.playing),
+    lastBase: lyricClock.valid ? lyricClock.lastBase : Number(snapshot.position) || 0,
+    lastBaseAt: performance.now()
+  }
+}
+
+function stopLyricsTicker() {
+  if (lyricTickTimer) {
+    clearInterval(lyricTickTimer)
+    lyricTickTimer = 0
+  }
+}
+
+function updateLyricsTicker() {
+  const shouldTick =
+    lyricsOpen &&
+    state.connection === 'connected' &&
+    Boolean(state.snapshot) &&
+    Boolean(state.snapshot.playing)
+  if (shouldTick && !lyricTickTimer) {
+    lyricTickTimer = setInterval(() => {
+      updateLyricsActive()
+    }, 60)
+  } else if (!shouldTick && lyricTickTimer) {
+    stopLyricsTicker()
+  }
+}
+
 function updateLyricsActive(force = false) {
   if (!lyricsOpen || !lyrics || lyrics.status !== 'loaded' || !lyrics.data?.found || !lyrics.data.synced) {
     return
   }
   const lines = lyrics.data.lines || []
-  const position = Number(state.snapshot?.position) || 0
+  const position = currentLyricPosition()
   let active = -1
   for (let i = 0; i < lines.length; i++) {
     const time = lines[i].time
     if (time === null || time === undefined) continue
-    if (time <= position + 0.15) active = i
+    if (time <= position + 0.05) active = i
     else break
   }
-  if (active === lyricsActiveIndex && !force) return
+  if (active === lyricsActiveIndex && !force) {
+    if (active >= 0) {
+      const currentLine = document.querySelector(`.lyric-line[data-line="${active}"]`)
+      if (currentLine) updateLyricsWordProgress(currentLine, position)
+    }
+    return
+  }
   const previous = document.querySelector('.lyric-line.active')
-  if (previous) previous.classList.remove('active')
+  if (previous) {
+    previous.classList.remove('active')
+    resetLyricsWordProgress(previous)
+  }
   lyricsActiveIndex = active
   if (active >= 0) {
     const line = document.querySelector(`.lyric-line[data-line="${active}"]`)
     if (line) {
       line.classList.add('active')
+      updateLyricsWordProgress(line, position)
       if (lyricsFollow) scrollLyricsTo(line, !force)
     }
+  }
+}
+
+function resetLyricsWordProgress(line) {
+  for (const word of line.querySelectorAll('.lyric-word')) {
+    word.style.setProperty('--p', '0')
+    word.dataset.p = '0'
+    word.classList.remove('current')
+  }
+}
+
+function updateLyricsWordProgress(line, position) {
+  const words = line.querySelectorAll('.lyric-word')
+  if (words.length === 0) return
+  for (const word of words) {
+    const start = Number(word.dataset.start)
+    const end = Number(word.dataset.end)
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue
+    const progress = Math.max(0, Math.min(1, (position - start) / Math.max(0.05, end - start)))
+    const rounded = Math.round(progress * 1000) / 1000
+    if (word.dataset.p !== String(rounded)) {
+      word.dataset.p = String(rounded)
+      word.style.setProperty('--p', String(rounded))
+    }
+    const current = position >= start && position < end
+    if (current !== word.classList.contains('current')) word.classList.toggle('current', current)
   }
 }
 
@@ -1228,9 +1398,11 @@ function setLyricsOpen(next) {
       lyricsFollow = true
       updateSyncVisibility()
       ensureLyrics(state.snapshot)
+      updateLyricClock(state.snapshot)
       updateLyricsActive(true)
     }
   }
+  updateLyricsTicker()
   update()
 }
 
@@ -1395,7 +1567,12 @@ app.addEventListener('click', (event) => {
     lyricsFollow = true
     updateSyncVisibility()
     const value = Number(target.getAttribute('data-time'))
-    if (Number.isFinite(value) && value >= 0) void send({ cmd: 'seek', value })
+    if (Number.isFinite(value) && value >= 0) {
+      seekPendingUntil = Date.now() + 1200
+      setLyricPosition(value)
+      updateLyricsActive(true)
+      void send({ cmd: 'seek', value })
+    }
     return
   }
   if (['toggle', 'next', 'prev', 'shuffle', 'repeat', 'like', 'dislike'].includes(act)) {
@@ -1456,8 +1633,10 @@ app.addEventListener('change', (event) => {
   if (!(target instanceof HTMLInputElement)) return
   if (target.id === 'seek') {
     seeking = false
-    seekPendingUntil = Date.now() + 700
+    seekPendingUntil = Date.now() + 1200
     const value = Math.max(0, Math.round(Number(target.value) || 0))
+    setLyricPosition(value)
+    updateLyricsActive(true)
     const current = $('cur')
     const text = clock(value)
     if (current) current.textContent = text

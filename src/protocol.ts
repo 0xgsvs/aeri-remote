@@ -54,16 +54,29 @@ export type AeriCommand =
   | { cmd: 'remove'; value: number; id?: string }
   | { cmd: 'move'; value: number; to: number; id?: string }
 
+export type AeriLyricWord = {
+  start: number
+  end: number
+  text: string
+}
+
 export type AeriLyricLine = {
   time: number | null
   text: string
+  end?: number | null
+  words?: AeriLyricWord[]
+  translation?: string | null
+  romanization?: string | null
 }
 
 export type AeriLyrics = {
   id: string | null
   found: boolean
   synced: boolean
-  source: 'lrclib' | null
+  wordSynced?: boolean
+  source: 'aeri' | 'lrclib' | null
+  provider?: string | null
+  language?: string | null
   lines: AeriLyricLine[]
   error: string | null
 }

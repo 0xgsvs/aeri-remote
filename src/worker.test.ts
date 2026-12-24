@@ -258,7 +258,7 @@ test('serves LRCLIB lyrics lazily and caches the result', async () => {
     assert.deepEqual(first.lines, [{ time: 2, text: 'Hello' }])
     const second = await worker.request('aeri.lyrics', input)
     assert.deepEqual(second, first)
-    assert.equal(fixtures, 1, 'second request comes from the cache')
+    assert.equal(fixtures, 2, 'second request comes from the cache')
     await worker.deactivate()
   } finally {
     globals.WebSocket = saved.WebSocket

@@ -1,10 +1,178 @@
-// LRCLIB lookup and lyric parsing for the panel's detail view.
+// Lyrics lookup: Aeri's Better Lyrics stream (word/syllable-timed TTML, QRC and LRC from
+// Better Lyrics, BiniLyrics, QQ Music, KuGou and LRCLIB) with LRCLIB direct as fallback.
 import type { AeriLyricLine, AeriLyrics, AeriLyricsInput } from './protocol'
+import { parseEnhancedLrc, parseQrc, parseStreamProviders, parseTtml } from './lyrics-parse'
 
 const LRCLIB_SEARCH = 'https://lrclib.net/api/search'
+const LYRICS_PROXY = 'https://lyrics.aerimusic.app/v2/lyrics'
 const USER_AGENT = 'AeriRemote/0.4.0 (https://github.com/0xgsvs/aeri-remote)'
 const MAX_DURATION_DRIFT_SECONDS = 3
 const REQUEST_TIMEOUT_MS = 7000
+const PROXY_TIMEOUT_MS = 18000
+
+const PROVIDER_NAMES: Record<string, string> = {
+  golyrics: 'Better Lyrics',
+  binimum: 'BiniLyrics',
+  qq: 'QQ Music',
+  kugou: 'KuGou',
+  lrclib: 'LRCLIB'
+}
+
+const PROVIDER_PRIORITY: Record<string, number> = {
+  golyrics: 0,
+  binimum: 1,
+  qq: 2,
+  lrclib: 3,
+  kugou: 4
+}
+
+type StreamCandidate = {
+  lines: AeriLyricLine[]
+  rank: number
+  wordSynced: boolean
+  provider: string
+  providerKey: string
+  language: string | null
+}
+
+function nonEmptyLines(lines: AeriLyricLine[]): boolean {
+  return lines.some((line) => line && typeof line.text === 'string' && line.text.trim().length > 0)
+}
+
+function lyricsFromStream(body: string, input: AeriLyricsInput): AeriLyrics | null {
+  const candidates: StreamCandidate[] = []
+  for (const event of parseStreamProviders(body)) {
+    const results = event.results
+    let lines: AeriLyricLine[] = []
+    let wordSynced = false
+    let language: string | null = null
+    if (event.provider === 'golyrics') {
+      const raw = typeof results.lyrics === 'string' ? results.lyrics : ''
+      if (!raw) continue
+      let ttml = raw
+      try {
+        const parsed = JSON.parse(raw) as { ttml?: unknown }
+        if (typeof parsed.ttml === 'string') ttml = parsed.ttml
+      } catch {
+        // already raw TTML
+      }
+      const parsed = parseTtml(ttml, input.duration)
+      lines = parsed.lines
+      wordSynced = parsed.wordSynced
+      language = parsed.language
+    } else if (event.provider === 'binimum') {
+      const raw = typeof results.lyrics === 'string' ? results.lyrics : ''
+      if (!raw) continue
+      const parsed = parseTtml(raw, input.duration)
+      lines = parsed.lines
+      wordSynced = parsed.wordSynced
+      language = parsed.language
+    } else if (event.provider === 'qq') {
+      const raw = typeof results.lyrics === 'string' ? results.lyrics : ''
+      if (!raw) continue
+      let qrc = raw
+      try {
+        const parsed = JSON.parse(raw) as { lyrics?: unknown }
+        if (typeof parsed.lyrics === 'string') qrc = parsed.lyrics
+      } catch {
+        // already raw QRC XML
+      }
+      lines = parseQrc(qrc, input.title, input.artist, input.duration)
+      wordSynced = lines.some((line) => Array.isArray(line.words) && line.words.length > 0)
+    } else if (event.provider === 'kugou') {
+      const raw = typeof results.lyrics === 'string' ? results.lyrics : ''
+      if (!raw) continue
+      let lrc = raw
+      try {
+        const parsed = JSON.parse(raw) as { lyrics?: unknown }
+        if (typeof parsed.lyrics === 'string') lrc = parsed.lyrics
+      } catch {
+        // already raw LRC
+      }
+      lines = parseEnhancedLrc(lrc, input.duration)
+      wordSynced = lines.some((line) => Array.isArray(line.words) && line.words.length > 0)
+    } else if (event.provider === 'lrclib') {
+      const synced = typeof results.synced === 'string' ? results.synced : ''
+      const plain = typeof results.plain === 'string' ? results.plain : ''
+      if (synced) {
+        lines = parseEnhancedLrc(synced, input.duration)
+        wordSynced = lines.some((line) => Array.isArray(line.words) && line.words.length > 0)
+      }
+      if (!nonEmptyLines(lines) && plain) {
+        lines = parsePlain(plain)
+        wordSynced = false
+      }
+    } else {
+      continue
+    }
+    if (!nonEmptyLines(lines)) continue
+    const rank = wordSynced ? 0 : lines.some((line) => typeof line.time === 'number') ? 1 : 2
+    candidates.push({
+      lines,
+      rank,
+      wordSynced,
+      provider: PROVIDER_NAMES[event.provider] || event.provider,
+      providerKey: event.provider,
+      language
+    })
+  }
+  if (candidates.length === 0) return null
+  candidates.sort((a, b) => {
+    const rank = a.rank - b.rank
+    if (rank !== 0) return rank
+    const priority =
+      (PROVIDER_PRIORITY[a.providerKey] ?? 99) - (PROVIDER_PRIORITY[b.providerKey] ?? 99)
+    return priority
+  })
+  const chosen = candidates[0]
+  return {
+    id: input.id,
+    found: true,
+    synced: chosen.rank < 2,
+    wordSynced: chosen.wordSynced,
+    source: 'aeri',
+    provider: chosen.provider,
+    language: chosen.language,
+    lines: chosen.lines,
+    error: null
+  }
+}
+
+async function fetchAeriLyrics(
+  input: AeriLyricsInput,
+  fetchImpl: typeof fetch
+): Promise<AeriLyrics | null> {
+  if (!input.id) return null
+  const form = new URLSearchParams()
+  form.set('videoId', input.id)
+  form.set('song', input.title)
+  form.set('artist', input.artist)
+  if (input.duration > 0) form.set('duration', String(Math.round(input.duration)))
+  if (input.album) form.set('album', input.album)
+  form.set('alwaysFetchMetadata', 'false')
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS)
+  try {
+    const response = await fetchImpl(LYRICS_PROXY, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Accept: 'text/event-stream',
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': USER_AGENT
+      },
+      body: form.toString()
+    })
+    if (!response.ok) return null
+    const body = await response.text()
+    if (typeof body !== 'string' || !body.includes('event:')) return null
+    return lyricsFromStream(body, input)
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 export type LrclibEntry = {
   syncedLyrics?: unknown
@@ -142,14 +310,27 @@ function buildLyrics(
     id,
     found: lines.length > 0,
     synced,
+    wordSynced: false,
     source: lines.length > 0 ? 'lrclib' : null,
+    provider: lines.length > 0 ? 'LRCLIB' : null,
+    language: null,
     lines,
     error
   }
 }
 
 function emptyLyrics(id: string | null, error: string | null = null): AeriLyrics {
-  return { id, found: false, synced: false, source: null, lines: [], error }
+  return {
+    id,
+    found: false,
+    synced: false,
+    wordSynced: false,
+    source: null,
+    provider: null,
+    language: null,
+    lines: [],
+    error
+  }
 }
 
 function normalizeQuery(input: AeriLyricsInput): AeriLyricsInput {
@@ -188,6 +369,9 @@ export async function fetchLyrics(
 ): Promise<AeriLyrics> {
   const input = normalizeQuery(rawInput)
   if (!input.title || !input.artist) return emptyLyrics(input.id)
+
+  const rich = await fetchAeriLyrics(input, fetchImpl)
+  if (rich && rich.found) return rich
 
   const titles = titleVariants(input.title)
   const artists = artistVariants(input.artist)

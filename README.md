@@ -21,11 +21,14 @@ running on the same computer even when your Orca workspaces live in WSL.
   every queued song Aeri's remote snapshot carries (up to 50).
 - **Lyrics:** click the **Lyrics** button beside Dislike to replace Up next with the current track's
   lyrics; click it again to return to Up next. Lyrics are fetched lazily only when this view is
-  open, from [LRCLIB](https://lrclib.net) (synced LRC lines highlight and scroll with playback;
-  click a line to seek; plain lyrics shown when no synced version exists). The now-playing card
-  and controls stay visible while lyrics scroll. If you manually scroll away from the active line,
-  auto-follow pauses and a **Sync lyrics** button appears to jump back to the current line and
-  resume following.
+  open, from Aeri's Better Lyrics stream (Better Lyrics / BiniLyrics / QQ Music / KuGou word- and
+  syllable-timed lyrics, with translations/romanizations when the source supplies them), falling
+  back to [LRCLIB](https://lrclib.net). The active line is timed with a smoothly interpolated clock
+  between Aeri's one-second position snapshots; word-synced lyrics fill word-by-word (and
+  letter-by-letter), lines highlight and scroll with playback, and clicking a line seeks there.
+  Plain lyrics are shown when no synced version exists. The now-playing card and controls stay
+  visible while lyrics scroll. If you manually scroll away from the active line, auto-follow pauses
+  and a **Sync lyrics** button appears to jump back to the current line and resume following.
 - **Song search:** the search bar is always available under the controls; type to search YouTube
   Music for songs, albums and artists, and use the clear **×** to return to Up next / lyrics.
   Results are grouped into **Albums**, **Songs**, **Artists** and **Playlists** sections (click a
@@ -73,9 +76,11 @@ search, and the search does not use your YouTube/Aeri account.
 
 ## Lyrics and privacy
 
-Opening the expanded view asks the plugin worker for lyrics. The worker sends only the current
-track's title, artist, album and duration to `https://lrclib.net/api/search`; nothing is sent while
-the panel stays in its normal Up next view. Lyrics are cached in memory for the last 16 tracks.
+Opening the lyrics view asks the plugin worker for lyrics. The worker sends only the current
+track's video id, title, artist, album and duration to Aeri's public Better Lyrics lyrics proxy
+(`https://lyrics.aerimusic.app/v2/lyrics`) and, if that has no lyrics, to
+`https://lrclib.net/api/search`; nothing is sent while the panel stays in Up next. Lyrics are
+cached in memory for the last 16 tracks.
 
 The panel is an HTML panel with `whenHidden: "keep"` and updates its DOM in place instead of
 re-rendering the whole panel on each one-second position snapshot, so the cover image and scroll
