@@ -18,12 +18,19 @@ const ICON = {
   remove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 }
 
+const DETAIL_KEY = 'aeri.detail'
 let state = { connection: 'connecting', error: null, snapshot: null }
 let cover = { id: null, url: null, dataUrl: null }
 let coverVersion = 0
 let failedCoverKey = ''
 let actionError = null
-let detail = false
+let detail = (() => {
+  try {
+    return localStorage.getItem(DETAIL_KEY) === '1'
+  } catch {
+    return false
+  }
+})()
 let connectedBuilt = false
 let offlineSig = ''
 let queueSig = ''
@@ -560,6 +567,11 @@ function setActionError(message) {
 
 function setDetail(next) {
   detail = Boolean(next)
+  try {
+    localStorage.setItem(DETAIL_KEY, detail ? '1' : '0')
+  } catch {
+    // storage can be unavailable in some frames; the toggle still works for this page
+  }
   if (state.connection === 'connected' && state.snapshot) {
     const panel = $('panel')
     if (panel) panel.classList.toggle('detail', detail)

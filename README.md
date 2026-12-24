@@ -20,7 +20,8 @@ running on the same computer even when your Orca workspaces live in WSL.
   and the Up next queue (click a row to jump to it, reorder with up/down, or remove it).
 - **Expanded now-playing view:** click the current song (cover/title) to expand it: large centered
   cover, title/artist/album card below, and lyrics in place of Up next. Click the song or Back
-  (or press the header back button) to return to Up next.
+  (or press the header back button) to return to Up next. The choice is remembered in the panel's
+  localStorage, so a remounted panel returns to the same view.
 - **Lyrics:** fetched lazily only when the expanded view is open, from [LRCLIB](https://lrclib.net)
   (synced LRC lines highlight and scroll with playback; click a line to seek; plain lyrics shown
   when no synced version exists).
