@@ -76,11 +76,30 @@ export type AeriLyricsInput = {
   duration: number
 }
 
+export type AeriSearchTrack = {
+  id: string
+  title: string
+  artist: string
+  album: string | null
+  duration: number | null
+}
+
+export type AeriSearch = {
+  query: string
+  results: AeriSearchTrack[]
+  error: string | null
+}
+
+export type AeriSearchInput = {
+  query: string
+}
+
 declare module 'orca' {
   interface PluginRequests {
     'aeri.state': { output: AeriViewState }
     'aeri.cover': { output: AeriCover }
     'aeri.lyrics': { input: AeriLyricsInput; output: AeriLyrics }
+    'aeri.search': { input: AeriSearchInput; output: AeriSearch }
     'aeri.command': { input: AeriCommand; output: { sent: boolean } }
     'aeri.reconnect': { output: { ok: true } }
   }

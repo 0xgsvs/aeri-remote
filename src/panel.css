@@ -87,6 +87,13 @@ body {
   min-width: 0;
 }
 
+.head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
 .btn.back {
   display: none;
   width: 28px;
@@ -322,6 +329,12 @@ button {
   padding: 0;
 }
 
+.head-right .btn.search-toggle {
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
 .btn.toggle.active {
   background: var(--orca-primary, #fff);
   border-color: var(--orca-primary, #fff);
@@ -451,6 +464,67 @@ input[type="range"]:focus-visible {
 
 .panel.detail .lyrics-section {
   display: flex;
+}
+
+.search-section {
+  display: none;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.search-bar {
+  flex: none;
+}
+
+.search-input {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--orca-border, rgba(255, 255, 255, 0.14));
+  border-radius: var(--orca-radius, 8px);
+  background: var(--orca-card, rgba(255, 255, 255, 0.04));
+  color: var(--orca-foreground, #e5e5e5);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.search-input::placeholder {
+  color: var(--orca-muted-foreground, rgba(255, 255, 255, 0.62));
+}
+
+.search-input:focus-visible {
+  outline: 2px solid var(--orca-ring, #6b9cff);
+  outline-offset: 1px;
+}
+
+.search-note {
+  flex: none;
+  margin: -2px 0 0;
+  color: var(--orca-muted-foreground, rgba(255, 255, 255, 0.62));
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.search-results {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+.panel.searching .search-section {
+  display: flex;
+}
+
+.panel.searching .queue-section,
+.panel.searching .lyrics-section {
+  display: none;
 }
 
 .track-row {

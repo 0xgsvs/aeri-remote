@@ -23,6 +23,11 @@ running on the same computer even when your Orca workspaces live in WSL.
   playback controls stay fixed while the Up next queue or lyrics scroll independently. Click the
   song or Back (or press the header back button) to return to Up next. The choice is remembered in
   the panel's localStorage, so a remounted panel returns to the same view.
+- **Song search:** click the magnifier in the panel header to search YouTube Music for songs.
+  Results show title, artist, album and duration. Click a result to play it now, or use **+** to
+  add it to the queue. Press Esc or the magnifier again to return to Up next / lyrics. Search uses
+  YouTube Music's public catalog, so it does not need your Aeri account; playback and queueing still
+  go through Aeri.
 - **Lyrics:** fetched lazily only when the expanded view is open, from [LRCLIB](https://lrclib.net)
   (synced LRC lines highlight and scroll with playback; click a line to seek; plain lyrics shown
   when no synced version exists). The cover and controls stay visible while lyrics scroll. If you
@@ -57,6 +62,10 @@ files). The worker:
 - the panel falls back to a ♪ tile when there is no cover or the image fails to load
 
 The panel frame itself makes no network requests.
+
+The search box sends your query from the worker to YouTube Music's public InnerTube endpoint
+(`music.youtube.com/youtubei/v1/search`) to fetch public song results. Nothing is sent until you
+search, and the search does not use your YouTube/Aeri account.
 
 ## Lyrics and privacy
 
