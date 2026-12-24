@@ -282,24 +282,28 @@ async function getSearch(input: AeriSearchInput): Promise<AeriSearch> {
 }
 
 function browseKey(input: AeriBrowseInput): string {
-  const kind = input?.kind === 'artist' ? 'artist' : 'album'
+  const kind = input?.kind === 'artist' ? 'artist' : input?.kind === 'songs' ? 'songs' : 'album'
   const id = typeof input?.id === 'string' ? input.id.trim() : ''
-  return `${kind}:${id}`
+  const params = typeof input?.params === 'string' ? input.params : ''
+  return `${kind}:${id}:${params}`
 }
 
 async function getBrowse(input: AeriBrowseInput): Promise<AeriBrowse> {
-  const kind = input?.kind === 'artist' ? 'artist' : 'album'
+  const kind = input?.kind === 'artist' ? 'artist' : input?.kind === 'songs' ? 'songs' : 'album'
   const id = typeof input?.id === 'string' ? input.id.trim() : ''
+  const params = typeof input?.params === 'string' && input.params ? input.params : null
   if (!id) {
     return {
       kind,
       id: '',
-      title: kind === 'artist' ? 'Artist' : 'Album',
+      title: kind === 'artist' ? 'Artist' : kind === 'songs' ? 'Songs' : 'Album',
       subtitle: null,
       artist: null,
       artistId: null,
       tracks: [],
-      error: 'Missing album or artist id.'
+      albumSections: [],
+      allSongs: null,
+      error: 'Missing album, artist or songs id.'
     }
   }
   const key = browseKey(input)
@@ -311,7 +315,7 @@ async function getBrowse(input: AeriBrowseInput): Promise<AeriBrowse> {
   }
   const pending = browseInFlight.get(key)
   if (pending) return pending
-  const job = fetchBrowse({ kind, id })
+  const job = fetchBrowse({ kind, id, params })
     .then((result) => {
       if (browseCache.size >= MAX_BROWSE_CACHE) {
         const oldest = browseCache.keys().next().value

@@ -17,21 +17,22 @@ running on the same computer even when your Orca workspaces live in WSL.
 
 - **Aeri sidebar panel (HTML panel):** album cover art, now playing (title, artist, album),
   play/pause, previous/next, seek slider, volume slider, shuffle/repeat, like/dislike, and the
-  Up next queue (click a row to jump to it, reorder with up/down, or remove it).
+  Up next queue (click a row to jump to it, reorder with up/down, or remove it). Up next lists
+  every queued song Aeri's remote snapshot carries (up to 50).
 - **Expanded now-playing view:** click the current song (cover/title) to expand it: large centered
   cover, title/artist/album card below, and lyrics in place of Up next. The now-playing card and
   playback controls stay fixed while the Up next queue or lyrics scroll independently. Click the
   song or Back (or press the header back button) to return to Up next. The choice is remembered in
   the panel's localStorage, so a remounted panel returns to the same view.
-- **Song search:** click the magnifier in the panel header to search YouTube Music for songs,
-  albums and artists. Results are grouped into **Albums**, **Songs** and **Artists** sections
-  (click a section heading to fold/unfold it; with Show all for songs). The play button on the
-  left plays a song now; the row tools offer
-  **Play next** and **Add to queue**. Click a song's title to open its details sub-tab, where the
-  artist and album names are clickable to browse that artist's top songs or that album's tracks.
-  Press Esc or the magnifier again to return to Up next / lyrics. Search uses YouTube Music's
-  public catalog, so it does not need your Aeri account; playback and queueing still go through
-  Aeri.
+- **Song search:** the search bar is always available under the controls; type to search YouTube
+  Music for songs, albums and artists, and use the clear **×** to return to Up next / lyrics.
+  Results are grouped into **Albums**, **Songs** and **Artists** sections (click a section heading
+  to fold/unfold it; with Show all for songs). The play button on the left plays a song now; the
+  row tools offer **Play next** and **Add to queue**. Click a song's title to open its details
+  sub-tab, where the artist and album names are clickable; artist pages show their albums/singles
+  and a **Show all** button for all songs, and album pages list their tracks. Press Esc to step
+  back. Search uses YouTube Music's public catalog, so it does not need your Aeri account;
+  playback and queueing still go through Aeri.
 - **Lyrics:** fetched lazily only when the expanded view is open, from [LRCLIB](https://lrclib.net)
   (synced LRC lines highlight and scroll with playback; click a line to seek; plain lyrics shown
   when no synced version exists). The cover and controls stay visible while lyrics scroll. If you

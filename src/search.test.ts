@@ -7,7 +7,8 @@ import {
   parseArtistBrowse,
   parseSearchAlbums,
   parseSearchArtists,
-  parseSearchSongs
+  parseSearchSongs,
+  parseSongsBrowse
 } from './search'
 
 function browseRun(text: string, id: string, pageType: string): unknown {
@@ -328,53 +329,81 @@ test('parses an album page with header and tracks', () => {
   ])
 })
 
-test('parses an artist page top songs with album links', () => {
+test('parses an artist page top songs, albums and show-all songs link', () => {
+  const topSong = {
+    musicResponsiveListItemRenderer: {
+      flexColumns: [
+        {
+          musicResponsiveListItemFlexColumnRenderer: {
+            text: { runs: [{ text: 'Shape of You' }] }
+          }
+        },
+        {
+          musicResponsiveListItemFlexColumnRenderer: {
+            text: {
+              runs: [
+                browseRun('Ed Sheeran', 'UClmXPfaYhXOYsNn_QUyheWQ', 'MUSIC_PAGE_TYPE_ARTIST')
+              ]
+            }
+          }
+        },
+        {
+          musicResponsiveListItemFlexColumnRenderer: {
+            text: { runs: [{ text: '9.6B plays' }] }
+          }
+        },
+        {
+          musicResponsiveListItemFlexColumnRenderer: {
+            text: {
+              runs: [
+                browseRun('Shape of You', 'MPREb_Y8THSupSgRO', 'MUSIC_PAGE_TYPE_ALBUM')
+              ]
+            }
+          }
+        }
+      ],
+      playlistItemData: { videoId: 'xTvyyoF_LZY' }
+    }
+  }
   const body = {
     header: { musicImmersiveHeaderRenderer: { title: { runs: [{ text: 'Ed Sheeran' }] } } },
     contents: {
       musicShelfRenderer: {
-        contents: [
-          {
-            musicResponsiveListItemRenderer: {
-              flexColumns: [
-                {
-                  musicResponsiveListItemFlexColumnRenderer: {
-                    text: { runs: [{ text: 'Shape of You' }] }
-                  }
-                },
-                {
-                  musicResponsiveListItemFlexColumnRenderer: {
-                    text: {
-                      runs: [
-                        browseRun(
-                          'Ed Sheeran',
-                          'UClmXPfaYhXOYsNn_QUyheWQ',
-                          'MUSIC_PAGE_TYPE_ARTIST'
-                        )
-                      ]
-                    }
-                  }
-                },
-                {
-                  musicResponsiveListItemFlexColumnRenderer: {
-                    text: { runs: [{ text: '9.6B plays' }] }
-                  }
-                },
-                {
-                  musicResponsiveListItemFlexColumnRenderer: {
-                    text: {
-                      runs: [
-                        browseRun(
-                          'Shape of You',
-                          'MPREb_Y8THSupSgRO',
-                          'MUSIC_PAGE_TYPE_ALBUM'
-                        )
-                      ]
-                    }
+        title: {
+          runs: [
+            {
+              text: 'Top songs',
+              navigationEndpoint: {
+                browseEndpoint: {
+                  browseId: 'VLsongs',
+                  params: 'ggMCCAI%3D',
+                  browseEndpointContextSupportedConfigs: {
+                    browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_PLAYLIST' }
                   }
                 }
-              ],
-              playlistItemData: { videoId: 'xTvyyoF_LZY' }
+              }
+            }
+          ]
+        },
+        contents: [topSong]
+      },
+      musicCarouselShelfRenderer: {
+        header: {
+          musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{ text: 'Albums' }] } }
+        },
+        contents: [
+          {
+            musicTwoRowItemRenderer: {
+              title: { runs: [{ text: '÷ (Deluxe)' }] },
+              subtitle: { runs: [{ text: '2017' }] },
+              navigationEndpoint: {
+                browseEndpoint: {
+                  browseId: 'MPREb_T5s950Swfdy',
+                  browseEndpointContextSupportedConfigs: {
+                    browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_ALBUM' }
+                  }
+                }
+              }
             }
           }
         ]
@@ -387,6 +416,20 @@ test('parses an artist page top songs with album links', () => {
   assert.equal(artist.tracks.length, 1)
   assert.equal(artist.tracks[0].artistId, 'UClmXPfaYhXOYsNn_QUyheWQ')
   assert.equal(artist.tracks[0].albumId, 'MPREb_Y8THSupSgRO')
+  assert.deepEqual(artist.allSongs, { id: 'VLsongs', params: 'ggMCCAI%3D' })
+  assert.deepEqual(artist.albumSections, [
+    {
+      title: 'Albums',
+      items: [{ id: 'MPREb_T5s950Swfdy', title: '÷ (Deluxe)', subtitle: '2017' }]
+    }
+  ])
+  const songs = parseSongsBrowse(
+    { header: { musicHeaderRenderer: { title: { runs: [{ text: 'Top songs' }] } } }, contents: { musicPlaylistShelfRenderer: { contents: [topSong] } } },
+    'VLsongs'
+  )
+  assert.equal(songs.kind, 'songs')
+  assert.equal(songs.title, 'Top songs')
+  assert.equal(songs.tracks.length, 1)
 })
 
 test('fetchBrowse posts a browseId and reports errors', async () => {

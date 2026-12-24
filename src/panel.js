@@ -169,10 +169,7 @@ function buildConnectedSkeleton() {
           <button class="btn icon back" id="back-btn" type="button" data-act="toggle-detail" aria-label="Back" title="Back to Up next">${ICON.back}</button>
           <h1>Aeri</h1>
         </div>
-        <div class="head-right">
-          <span class="badge" id="badge"></span>
-          <button class="btn icon toggle search-toggle" id="search-toggle" type="button" data-act="toggle-search" aria-label="Search songs" aria-expanded="false" title="Search songs">${ICON.search}</button>
-        </div>
+        <span class="badge" id="badge"></span>
       </div>
 
       <button class="now" id="now" type="button" data-act="toggle-detail" aria-expanded="${detail}" title="Show song details and lyrics">
@@ -211,10 +208,12 @@ function buildConnectedSkeleton() {
 
       <div id="action-error"></div>
 
+      <div class="search-bar" id="search-bar">
+        <input class="search-input" id="search-input" type="search" placeholder="Search songs, albums, artists" autocomplete="off" spellcheck="false" aria-label="Search songs, albums, artists">
+        <button class="search-clear" id="search-clear" type="button" data-act="search-clear" aria-label="Clear search" title="Clear search" hidden>${ICON.remove}</button>
+      </div>
+
       <div class="search-section" id="search-section">
-        <div class="search-bar" id="search-bar">
-          <input class="search-input" id="search-input" type="search" placeholder="Search songs, albums, artists" autocomplete="off" spellcheck="false" aria-label="Search songs, albums, artists">
-        </div>
         <p class="search-note" id="search-note" hidden></p>
         <div class="search-results" id="search-results"></div>
         <div class="search-detail" id="search-detail" hidden></div>
@@ -263,7 +262,6 @@ function buildConnectedSkeleton() {
     })
   }
   updateSyncVisibility()
-  syncSearchControls()
   renderSearchView()
 }
 
@@ -299,9 +297,8 @@ function updateCover() {
 }
 
 function queueMarkup(items) {
-  const shown = items.slice(0, 20)
-  if (shown.length === 0) return '<p class="empty">Nothing queued after this track.</p>'
-  return shown
+  if (items.length === 0) return '<p class="empty">Nothing queued after this track.</p>'
+  return items
     .map((item, idx) => {
       const title = item.title || 'Untitled'
       const sub =
@@ -342,8 +339,8 @@ function updateQueue(snapshot) {
   }
   const more = $('queue-more')
   if (more) {
-    const extra = items.length - 20
-    more.textContent = extra > 0 ? `+${extra} more queued in Aeri` : ''
+    more.textContent =
+      items.length >= 50 ? 'Showing the first 50 queued songs (Aeri remote limit)' : ''
   }
 }
 
@@ -411,7 +408,6 @@ function updateConnected() {
     panel.classList.toggle('detail', detail)
     panel.classList.toggle('searching', searchOpen)
   }
-  syncSearchControls()
   checkPendingPlay(snapshot)
   const now = $('now')
   if (now) {
@@ -629,16 +625,6 @@ function updateLyricsActive(force = false) {
 
 /* ------------------------------------------------------------------ search */
 
-function syncSearchControls() {
-  const button = $('search-toggle')
-  if (!button) return
-  button.classList.toggle('active', searchOpen)
-  button.setAttribute('aria-expanded', String(searchOpen))
-  const label = searchOpen ? 'Close search' : 'Search songs'
-  if (button.title !== label) button.title = label
-  if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label)
-}
-
 function searchTrackMeta(item) {
   const duration = item.duration !== null && item.duration !== undefined ? clock(item.duration) : ''
   return [item.artist || 'Unknown artist', item.album || '', duration].filter(Boolean).join(' · ')
@@ -815,6 +801,22 @@ function searchBrowseMarkup(view) {
   const list = tracks.length
     ? tracks.map((item) => searchTrackRowMarkup(item, trackSubtitle(item))).join('')
     : '<p class="empty">No songs found.</p>'
+  const allSongsAction =
+    data.kind === 'artist' && data.allSongs && data.allSongs.id
+      ? `<button class="btn search-more" type="button" data-act="browse-songs" data-id="${esc(data.allSongs.id)}" data-params="${esc(data.allSongs.params || '')}">Show all</button>`
+      : ''
+  const albumSections = Array.isArray(data.albumSections) ? data.albumSections : []
+  const extraSections = albumSections
+    .map((section, index) =>
+      searchGroup(
+        `browse-${data.id}-${index}`,
+        section.title || 'Albums',
+        (Array.isArray(section.items) ? section.items : [])
+          .map((card) => searchCardRowMarkup('album', card))
+          .join('')
+      )
+    )
+    .join('')
   return `${head}
     <div class="search-card">
       <div class="search-card-title">${esc(title)}</div>
@@ -825,9 +827,10 @@ function searchBrowseMarkup(view) {
       data.kind === 'artist' ? 'artist-songs' : 'album-songs',
       data.kind === 'artist' ? 'Top songs' : 'Songs',
       list,
-      '',
+      allSongsAction,
       false
-    )}`
+    )}
+    ${extraSections}`
 }
 
 function resetSearchNavigation() {
@@ -866,12 +869,12 @@ function popSearchView() {
 function renderSearchView() {
   const input = $('search-input')
   if (input && input.value !== searchQuery) input.value = searchQuery
+  const clearButton = $('search-clear')
+  if (clearButton) clearButton.hidden = searchQuery.length === 0
   const view = searchView
   const inResults = view.type === 'results'
   const section = $('search-section')
   if (section) section.classList.toggle('detail', !inResults)
-  const bar = $('search-bar')
-  if (bar) bar.hidden = !inResults
   const resultsBox = $('search-results')
   if (resultsBox) resultsBox.hidden = !inResults
   const detail = $('search-detail')
@@ -893,11 +896,13 @@ function renderSearchView() {
   if (resultsBox && inResults) resultsBox.scrollTop = searchResultsScroll
 }
 
-function openSearchBrowse(kind, id) {
+function openSearchBrowse(kind, id, params = null) {
   if (!id) return
-  const view = { type: 'browse', kind, id, status: 'loading', data: null, error: null }
+  const view = { type: 'browse', kind, id, params, status: 'loading', data: null, error: null }
   pushSearchView(view)
-  void request('aeri.browse', { kind, id }).then(
+  const input = { kind, id }
+  if (params) input.params = params
+  void request('aeri.browse', input).then(
     (result) => {
       if (searchView !== view) return
       const error = result && typeof result.error === 'string' && result.error ? result.error : null
@@ -937,20 +942,34 @@ function showSearchNotice(message) {
   }
 }
 
+function clearSearch() {
+  cancelSearchDebounce()
+  searchSeq++
+  resetSearchNavigation()
+  searchQuery = ''
+  searchNotice = ''
+  if (searchNoticeTimer) {
+    clearTimeout(searchNoticeTimer)
+    searchNoticeTimer = 0
+  }
+  search = { query: '', status: 'idle', songs: [], albums: [], artists: [], error: null }
+  searchOpen = false
+  const panel = $('panel')
+  if (panel) panel.classList.remove('searching')
+  const input = $('search-input')
+  if (input) {
+    input.value = ''
+    input.focus()
+  }
+  renderSearchView()
+}
+
 function setSearchOpen(next) {
   searchOpen = Boolean(next)
   const panel = $('panel')
   if (panel) panel.classList.toggle('searching', searchOpen)
-  syncSearchControls()
   if (searchOpen) {
     renderSearchView()
-    if (searchView.type === 'results') {
-      const input = $('search-input')
-      if (input) {
-        input.focus()
-        input.select()
-      }
-    }
   } else {
     resetSearchNavigation()
   }
@@ -967,11 +986,12 @@ function scheduleSearch() {
   cancelSearchDebounce()
   const query = searchQuery.trim()
   if (!query) {
-    searchSeq++
-    resetSearchNavigation()
-    search = { query: '', status: 'idle', songs: [], albums: [], artists: [], error: null }
-    renderSearchView()
+    clearSearch()
     return
+  }
+  if (search.query !== query) {
+    search = { query, status: 'loading', songs: [], albums: [], artists: [], error: null }
+    renderSearchView()
   }
   searchDebounce = setTimeout(() => {
     searchDebounce = 0
@@ -1119,8 +1139,14 @@ app.addEventListener('click', (event) => {
     setDetail(!detail)
     return
   }
-  if (act === 'toggle-search') {
-    setSearchOpen(!searchOpen)
+  if (act === 'search-clear') {
+    clearSearch()
+    return
+  }
+  if (act === 'browse-songs') {
+    const id = target.getAttribute('data-id') || ''
+    const params = target.getAttribute('data-params') || null
+    if (id) openSearchBrowse('songs', id, params)
     return
   }
   if (act === 'search-songs-toggle') {
@@ -1132,7 +1158,7 @@ app.addEventListener('click', (event) => {
   }
   if (act === 'search-toggle-group') {
     const group = target.getAttribute('data-group') || ''
-    if (Object.prototype.hasOwnProperty.call(searchCollapsed, group)) {
+    if (group) {
       const box = $('search-results')
       if (box) searchResultsScroll = box.scrollTop
       searchCollapsed[group] = !searchCollapsed[group]
@@ -1242,19 +1268,30 @@ app.addEventListener('input', (event) => {
     if (label) label.textContent = text
     lastVolume = text
   } else if (target.id === 'search-input') {
-    resetSearchNavigation()
     searchQuery = target.value
+    if (!searchQuery.trim()) {
+      clearSearch()
+      return
+    }
+    resetSearchNavigation()
+    setSearchOpen(true)
     scheduleSearch()
   }
 })
 
 app.addEventListener('keydown', (event) => {
   const target = event.target
-  if (event.key === 'Escape' && searchOpen) {
-    event.preventDefault()
-    if (searchView.type !== 'results') popSearchView()
-    else setSearchOpen(false)
-    return
+  if (event.key === 'Escape') {
+    if (searchView.type !== 'results') {
+      event.preventDefault()
+      popSearchView()
+      return
+    }
+    if (searchOpen && searchQuery.trim()) {
+      event.preventDefault()
+      clearSearch()
+      return
+    }
   }
   if (event.key === 'Enter' && target instanceof Element && target.id === 'search-input') {
     event.preventDefault()
