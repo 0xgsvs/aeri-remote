@@ -1,0 +1,61 @@
+# Aeri Remote
+
+Control [Aeri](https://aerimusic.app/) (formerly **ytm-rs**) from Orca's right sidebar, status bar
+and keyboard shortcuts, using Aeri's built-in local remote-control WebSocket.
+
+## Requirements
+
+- Orca `>=1.4.300`
+- Aeri / ytm-rs `0.5.0` or newer (the build with remote control)
+- In Aeri: **Settings → Connections → Stream Deck** turned on. Aeri must be running, and its
+  remote control listens on `ws://127.0.0.1:26540`.
+
+The plugin worker runs on Orca's desktop host (Windows in this setup), so it reaches the Aeri
+running on the same computer even when your Orca workspaces live in WSL.
+
+## What it adds
+
+- **Aeri sidebar panel (HTML panel):** album cover art, now playing (title, artist, album, queue
+  position), play/pause, previous/next, seek slider, volume slider, shuffle/repeat, like/dislike,
+  and the Up next queue (click a row to jump to it).
+- **Status bar item:** `♪ Song` / `‖ Song`, click to play or pause; shows `aeri off` with a setup
+  tooltip when Aeri is not reachable.
+- **Commands and shortcuts** (all remappable in Orca Settings → Shortcuts / `~/.orca/keybindings.json`):
+  - `Aeri: Play / Pause` — default `Mod+Alt+Shift+P`
+  - `Aeri: Next track` — default `Mod+Alt+Shift+N`
+  - `Aeri: Previous track`
+  - `Aeri: Like / Unlike`
+  - `Aeri: Dislike / Undo dislike`
+  - `Aeri: Toggle shuffle`
+  - `Aeri: Cycle repeat`
+  - `Aeri: Volume up` / `Aeri: Volume down`
+
+Aeri's remote protocol controls the current queue and playback. To browse/search your YouTube
+Music library or change playlists, use Aeri itself; the Orca panel mirrors and controls what is
+playing.
+
+## Cover art
+
+The HTML panel can show dynamic images (Orca's components `Image` accepts only static plugin
+files). The worker:
+
+- accepts only `cover_url` values on YouTube/Google image hosts (`*.googleusercontent.com`,
+  `*.ggpht.com`, `*.ytimg.com`)
+- fetches the image with an 8-second timeout, requires an `image/*` content type, caps it at
+  160 KiB, and converts it to a `data:` URL for the panel
+- caches the last 24 covers and posts `aeri.cover` when the track's art changes
+- the panel falls back to a ♪ tile when there is no cover or the image fails to load
+
+The panel frame itself makes no network requests.
+
+## Develop
+
+```sh
+orca plugin validate .
+orca plugin test .
+orca plugin check .
+orca plugin dev watch .    # loads this folder into Orca; needs --approve on the first load
+```
+
+The tests use a fake WebSocket and fetch, so they never touch your running Aeri. `orca plugin check`
+skips the socket connection.

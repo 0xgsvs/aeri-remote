@@ -1,0 +1,90 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "aeri-remote",
+  "name": "Aeri Remote",
+  "version": "0.1.0",
+  "description": "Control Aeri (formerly ytm-rs) from Orca over its local remote WebSocket: now playing, playback controls, queue, status bar and shortcuts.",
+  "author": {
+    "name": "0xgsvs",
+    "url": "https://github.com/0xgsvs"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/0xgsvs/aeri-remote",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "player",
+        "title": "Aeri",
+        "icon": "play",
+        "entry": "src/panel.html",
+        "ui": "html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "aeri.toggle",
+        "title": "Aeri: Play / Pause"
+      },
+      {
+        "id": "aeri.next",
+        "title": "Aeri: Next track"
+      },
+      {
+        "id": "aeri.prev",
+        "title": "Aeri: Previous track"
+      },
+      {
+        "id": "aeri.like",
+        "title": "Aeri: Like / Unlike"
+      },
+      {
+        "id": "aeri.dislike",
+        "title": "Aeri: Dislike / Undo dislike"
+      },
+      {
+        "id": "aeri.shuffle",
+        "title": "Aeri: Toggle shuffle"
+      },
+      {
+        "id": "aeri.repeat",
+        "title": "Aeri: Cycle repeat"
+      },
+      {
+        "id": "aeri.volumeUp",
+        "title": "Aeri: Volume up"
+      },
+      {
+        "id": "aeri.volumeDown",
+        "title": "Aeri: Volume down"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "aeri.toggle",
+        "key": "Mod+Alt+Shift+P"
+      },
+      {
+        "command": "aeri.next",
+        "key": "Mod+Alt+Shift+N"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "aeri",
+        "text": "aeri",
+        "icon": "play",
+        "tooltip": "Aeri",
+        "alignment": "left",
+        "command": "aeri.toggle"
+      }
+    ]
+  },
+  "capabilities": []
+}
