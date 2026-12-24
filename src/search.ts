@@ -145,7 +145,7 @@ function searchRows(body: unknown): JsonRecord[] {
   return rows
 }
 
-function browseEndpointOf(node: unknown): { id: string; pageType: string | null } | null {
+function browseEndpointOf(node: unknown): { id: string; pageType: string | null; params: string | null } | null {
   const record = asRecord(node)
   const endpoint = asRecord(record?.browseEndpoint)
   if (!endpoint) return null
@@ -155,7 +155,8 @@ function browseEndpointOf(node: unknown): { id: string; pageType: string | null 
   const musicConfig = asRecord(configs?.browseEndpointContextMusicConfig)
   return {
     id,
-    pageType: typeof musicConfig?.pageType === 'string' ? musicConfig.pageType : null
+    pageType: typeof musicConfig?.pageType === 'string' ? musicConfig.pageType : null,
+    params: typeof endpoint.params === 'string' ? endpoint.params : null
   }
 }
 
@@ -436,7 +437,11 @@ function parseArtistAlbumSections(body: unknown): AeriSearchAlbumSection[] {
       items.push({ id: target.id, title: name, subtitle: runsText(item.subtitle) })
       if (items.length >= 10) break
     }
-    if (items.length > 0) sections.push({ title, items })
+    const moreContent = asRecord(header?.moreContentButton)
+    const moreButton = asRecord(moreContent?.buttonRenderer)
+    const moreTarget = browseEndpointOf(moreButton?.navigationEndpoint)
+    const more = moreTarget ? { id: moreTarget.id, params: moreTarget.params } : null
+    if (items.length > 0) sections.push({ title, items, more })
   }
   return sections
 }
@@ -504,11 +509,56 @@ function parseSongsPage(body: unknown, id: string): AeriBrowse {
   }
 }
 
+function parseDiscographyPage(body: unknown, id: string): AeriBrowse {
+  const header = firstRenderer(body, 'musicHeaderRenderer')
+  const title = runsText(header?.title) || ''
+  const rows: JsonRecord[] = []
+  collectRenderers(body, 'musicTwoRowItemRenderer', rows)
+  const items: AeriSearchCard[] = []
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const target = browseEndpointOf(row.navigationEndpoint)
+    if (!target) continue
+    if (
+      target.pageType &&
+      target.pageType !== 'MUSIC_PAGE_TYPE_ALBUM' &&
+      target.pageType !== 'MUSIC_PAGE_TYPE_AUDIOBOOK'
+    ) {
+      continue
+    }
+    const name = runsText(row.title)
+    if (!name || seen.has(target.id)) continue
+    seen.add(target.id)
+    items.push({ id: target.id, title: name, subtitle: runsText(row.subtitle) })
+    if (items.length >= 200) break
+  }
+  return {
+    kind: 'discography',
+    id,
+    title,
+    subtitle: null,
+    artist: title || null,
+    artistId: null,
+    tracks: [],
+    albumSections: [{ title: '', items, more: null }],
+    allSongs: null,
+    error: null
+  }
+}
+
 function emptyBrowse(kind: AeriBrowseKind, id: string, error: string): AeriBrowse {
+  const title =
+    kind === 'artist'
+      ? 'Artist'
+      : kind === 'songs'
+        ? 'Songs'
+        : kind === 'discography'
+          ? 'Albums'
+          : 'Album'
   return {
     kind,
     id,
-    title: kind === 'artist' ? 'Artist' : kind === 'songs' ? 'Songs' : 'Album',
+    title,
     subtitle: null,
     artist: null,
     artistId: null,
@@ -531,12 +581,22 @@ export function parseSongsBrowse(body: unknown, id: string): AeriBrowse {
   return parseSongsPage(body, id)
 }
 
+export function parseDiscographyBrowse(body: unknown, id: string): AeriBrowse {
+  return parseDiscographyPage(body, id)
+}
+
 export async function fetchBrowse(
   rawInput: AeriBrowseInput,
   fetchImpl: typeof fetch = fetch
 ): Promise<AeriBrowse> {
   const kind: AeriBrowseKind =
-    rawInput?.kind === 'artist' ? 'artist' : rawInput?.kind === 'songs' ? 'songs' : 'album'
+    rawInput?.kind === 'artist'
+      ? 'artist'
+      : rawInput?.kind === 'songs'
+        ? 'songs'
+        : rawInput?.kind === 'discography'
+          ? 'discography'
+          : 'album'
   const id = typeof rawInput?.id === 'string' ? rawInput.id.trim() : ''
   if (!id) return emptyBrowse(kind, id, 'Missing album, artist or songs id.')
   const params = typeof rawInput?.params === 'string' && rawInput.params ? rawInput.params : null
@@ -548,6 +608,7 @@ export async function fetchBrowse(
     )
     if (kind === 'artist') return parseArtistPage(body, id)
     if (kind === 'songs') return parseSongsPage(body, id)
+    if (kind === 'discography') return parseDiscographyPage(body, id)
     return parseAlbumPage(body, id)
   } catch {
     return emptyBrowse(

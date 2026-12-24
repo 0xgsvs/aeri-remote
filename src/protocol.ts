@@ -104,7 +104,7 @@ export type AeriSearchInput = {
   query: string
 }
 
-export type AeriBrowseKind = 'album' | 'artist' | 'songs'
+export type AeriBrowseKind = 'album' | 'artist' | 'songs' | 'discography'
 
 export type AeriBrowseInput = {
   kind: AeriBrowseKind
@@ -115,6 +115,7 @@ export type AeriBrowseInput = {
 export type AeriSearchAlbumSection = {
   title: string
   items: AeriSearchCard[]
+  more: { id: string; params: string | null } | null
 }
 
 export type AeriBrowse = {

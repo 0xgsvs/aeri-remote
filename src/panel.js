@@ -777,6 +777,17 @@ function searchBrowseMarkup(view) {
     return `${head}<p class="empty">${esc(view.error || view.data?.error || 'Could not load this page.')}</p>`
   }
   const data = view.data
+  if (data.kind === 'discography') {
+    const items = Array.isArray(data.albumSections?.[0]?.items) ? data.albumSections[0].items : []
+    const list = items.length
+      ? items.map((card) => searchCardRowMarkup('album', card)).join('')
+      : '<p class="empty">No albums found.</p>'
+    return `${head}${searchGroup(
+      `browse-${data.id}-discography`,
+      view.label || 'Albums',
+      list
+    )}`
+  }
   const title = data.title || (data.kind === 'artist' ? 'Artist' : 'Album')
   const artistHtml =
     data.kind === 'album' && data.artist
@@ -807,15 +818,20 @@ function searchBrowseMarkup(view) {
       : ''
   const albumSections = Array.isArray(data.albumSections) ? data.albumSections : []
   const extraSections = albumSections
-    .map((section, index) =>
-      searchGroup(
+    .map((section, index) => {
+      const more =
+        section.more && section.more.id
+          ? `<button class="btn search-more" type="button" data-act="browse-discography" data-id="${esc(section.more.id)}" data-params="${esc(section.more.params || '')}" data-label="${esc(section.title || 'Albums')}">Show all</button>`
+          : ''
+      return searchGroup(
         `browse-${data.id}-${index}`,
         section.title || 'Albums',
         (Array.isArray(section.items) ? section.items : [])
           .map((card) => searchCardRowMarkup('album', card))
-          .join('')
+          .join(''),
+        more
       )
-    )
+    })
     .join('')
   return `${head}
     <div class="search-card">
@@ -895,9 +911,9 @@ function renderSearchView() {
   if (resultsBox && inResults) resultsBox.scrollTop = searchResultsScroll
 }
 
-function openSearchBrowse(kind, id, params = null) {
+function openSearchBrowse(kind, id, params = null, label = '') {
   if (!id) return
-  const view = { type: 'browse', kind, id, params, status: 'loading', data: null, error: null }
+  const view = { type: 'browse', kind, id, params, label, status: 'loading', data: null, error: null }
   pushSearchView(view)
   const input = { kind, id }
   if (params) input.params = params
@@ -1146,6 +1162,13 @@ app.addEventListener('click', (event) => {
     const id = target.getAttribute('data-id') || ''
     const params = target.getAttribute('data-params') || null
     if (id) openSearchBrowse('songs', id, params)
+    return
+  }
+  if (act === 'browse-discography') {
+    const id = target.getAttribute('data-id') || ''
+    const params = target.getAttribute('data-params') || null
+    const label = target.getAttribute('data-label') || 'Albums'
+    if (id) openSearchBrowse('discography', id, params, label)
     return
   }
   if (act === 'search-songs-toggle') {

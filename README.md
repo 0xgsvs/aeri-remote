@@ -30,10 +30,10 @@ running on the same computer even when your Orca workspaces live in WSL.
   to fold/unfold it; with Show all for songs; Top songs and album track lists fold too). The play
   button on the left plays a song now; the
   row tools offer **Play next** and **Add to queue**. Click a song's title to open its details
-  sub-tab, where the artist and album names are clickable; artist pages show their albums/singles
-  and a **Show all** button for all songs, and album pages list their tracks. Press Esc to step
-  back. Search uses YouTube Music's public catalog, so it does not need your Aeri account;
-  playback and queueing still go through Aeri.
+  sub-tab, where the artist and album names are clickable; artist pages show their albums and
+  singles/EPs with **Show all** buttons and a **Show all** button for all songs, and album pages
+  list their tracks. Press Esc to step back. Search uses YouTube Music's public catalog, so it
+  does not need your Aeri account; playback and queueing still go through Aeri.
 - **Lyrics:** fetched lazily only when the expanded view is open, from [LRCLIB](https://lrclib.net)
   (synced LRC lines highlight and scroll with playback; click a line to seek; plain lyrics shown
   when no synced version exists). The cover and controls stay visible while lyrics scroll. If you

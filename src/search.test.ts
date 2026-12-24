@@ -5,6 +5,7 @@ import {
   fetchSearch,
   parseAlbumBrowse,
   parseArtistBrowse,
+  parseDiscographyBrowse,
   parseSearchAlbums,
   parseSearchArtists,
   parseSearchSongs,
@@ -389,7 +390,24 @@ test('parses an artist page top songs, albums and show-all songs link', () => {
       },
       musicCarouselShelfRenderer: {
         header: {
-          musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{ text: 'Albums' }] } }
+          musicCarouselShelfBasicHeaderRenderer: {
+            title: { runs: [{ text: 'Albums' }] },
+            moreContentButton: {
+              buttonRenderer: {
+                navigationEndpoint: {
+                  browseEndpoint: {
+                    browseId: 'MPADdiscography',
+                    params: 'ggMIegYIARoCAQI%3D',
+                    browseEndpointContextSupportedConfigs: {
+                      browseEndpointContextMusicConfig: {
+                        pageType: 'MUSIC_PAGE_TYPE_ARTIST_DISCOGRAPHY'
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         },
         contents: [
           {
@@ -420,7 +438,8 @@ test('parses an artist page top songs, albums and show-all songs link', () => {
   assert.deepEqual(artist.albumSections, [
     {
       title: 'Albums',
-      items: [{ id: 'MPREb_T5s950Swfdy', title: '÷ (Deluxe)', subtitle: '2017' }]
+      items: [{ id: 'MPREb_T5s950Swfdy', title: '÷ (Deluxe)', subtitle: '2017' }],
+      more: { id: 'MPADdiscography', params: 'ggMIegYIARoCAQI%3D' }
     }
   ])
   const songs = parseSongsBrowse(
@@ -430,6 +449,31 @@ test('parses an artist page top songs, albums and show-all songs link', () => {
   assert.equal(songs.kind, 'songs')
   assert.equal(songs.title, 'Top songs')
   assert.equal(songs.tracks.length, 1)
+  const discography = parseDiscographyBrowse(
+    {
+      header: { musicHeaderRenderer: { title: { runs: [{ text: 'Ed Sheeran' }] } } },
+      contents: {
+        musicTwoRowItemRenderer: {
+          title: { runs: [{ text: '÷ (Deluxe)' }] },
+          subtitle: { runs: [{ text: 'Album • 2017' }] },
+          navigationEndpoint: {
+            browseEndpoint: {
+              browseId: 'MPREb_T5s950Swfdy',
+              browseEndpointContextSupportedConfigs: {
+                browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_ALBUM' }
+              }
+            }
+          }
+        }
+      }
+    },
+    'MPADdiscography'
+  )
+  assert.equal(discography.kind, 'discography')
+  assert.equal(discography.title, 'Ed Sheeran')
+  assert.deepEqual(discography.albumSections[0].items, [
+    { id: 'MPREb_T5s950Swfdy', title: '÷ (Deluxe)', subtitle: 'Album • 2017' }
+  ])
 })
 
 test('fetchBrowse posts a browseId and reports errors', async () => {

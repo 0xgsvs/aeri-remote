@@ -281,22 +281,34 @@ async function getSearch(input: AeriSearchInput): Promise<AeriSearch> {
   return job
 }
 
+function browseKind(kind: unknown): 'album' | 'artist' | 'songs' | 'discography' {
+  return kind === 'artist' || kind === 'songs' || kind === 'discography' ? kind : 'album'
+}
+
 function browseKey(input: AeriBrowseInput): string {
-  const kind = input?.kind === 'artist' ? 'artist' : input?.kind === 'songs' ? 'songs' : 'album'
+  const kind = browseKind(input?.kind)
   const id = typeof input?.id === 'string' ? input.id.trim() : ''
   const params = typeof input?.params === 'string' ? input.params : ''
   return `${kind}:${id}:${params}`
 }
 
 async function getBrowse(input: AeriBrowseInput): Promise<AeriBrowse> {
-  const kind = input?.kind === 'artist' ? 'artist' : input?.kind === 'songs' ? 'songs' : 'album'
+  const kind = browseKind(input?.kind)
   const id = typeof input?.id === 'string' ? input.id.trim() : ''
   const params = typeof input?.params === 'string' && input.params ? input.params : null
   if (!id) {
+    const title =
+      kind === 'artist'
+        ? 'Artist'
+        : kind === 'songs'
+          ? 'Songs'
+          : kind === 'discography'
+            ? 'Albums'
+            : 'Album'
     return {
       kind,
       id: '',
-      title: kind === 'artist' ? 'Artist' : kind === 'songs' ? 'Songs' : 'Album',
+      title,
       subtitle: null,
       artist: null,
       artistId: null,
