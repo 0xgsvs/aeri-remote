@@ -92,7 +92,6 @@ body {
   width: 28px;
   min-height: 28px;
   padding: 0;
-  margin-left: -4px;
 }
 
 .panel.detail .btn.back {
@@ -196,8 +195,7 @@ body {
   font-size: 13px;
 }
 
-.panel.detail .album,
-.panel.detail .queue-id {
+.panel.detail .album {
   font-size: 11.5px;
 }
 
@@ -246,8 +244,7 @@ body {
 }
 
 .artist,
-.album,
-.queue-id {
+.album {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -258,16 +255,10 @@ body {
 }
 
 .album,
-.queue-id,
 .time,
 .vol-label {
   color: var(--orca-muted-foreground, rgba(255, 255, 255, 0.62));
   font-size: 11px;
-}
-
-.queue-id {
-  font-family: var(--orca-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 10.5px;
 }
 
 .transport {

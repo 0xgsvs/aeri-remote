@@ -159,7 +159,6 @@ function buildConnectedSkeleton() {
           <span class="title" id="title"></span>
           <span class="artist" id="artist"></span>
           <span class="album" id="album"></span>
-          <span class="queue-id" id="queue-id"></span>
         </span>
       </button>
 
@@ -397,15 +396,6 @@ function updateConnected() {
     const albumText = snapshot.album || ''
     setText(album, albumText)
     album.hidden = !albumText
-  }
-  const queueId = $('queue-id')
-  if (queueId) {
-    const text =
-      snapshot.index !== null && snapshot.index !== undefined
-        ? `Queue #${Number(snapshot.index) + 1}${snapshot.id ? ` · ${snapshot.id}` : ''}`
-        : ''
-    setText(queueId, text)
-    queueId.hidden = !text
   }
 
   updateCover()

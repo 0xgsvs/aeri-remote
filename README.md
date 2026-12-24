@@ -15,9 +15,9 @@ running on the same computer even when your Orca workspaces live in WSL.
 
 ## What it adds
 
-- **Aeri sidebar panel (HTML panel):** album cover art, now playing (title, artist, album, queue
-  position), play/pause, previous/next, seek slider, volume slider, shuffle/repeat, like/dislike,
-  and the Up next queue (click a row to jump to it, reorder with up/down, or remove it).
+- **Aeri sidebar panel (HTML panel):** album cover art, now playing (title, artist, album),
+  play/pause, previous/next, seek slider, volume slider, shuffle/repeat, like/dislike, and the
+  Up next queue (click a row to jump to it, reorder with up/down, or remove it).
 - **Expanded now-playing view:** click the current song (cover/title) to expand it: large centered
   cover, title/artist/album card below, and lyrics in place of Up next. The now-playing card and
   playback controls stay fixed while the Up next queue or lyrics scroll independently. Click the
