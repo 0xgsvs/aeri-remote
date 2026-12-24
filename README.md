@@ -33,10 +33,10 @@ running on the same computer even when your Orca workspaces live in WSL.
   too). The play button on the left plays a song now; the
   row tools offer **Play next** and **Add to queue**. Click a song's title to open its details
   sub-tab, where the artist and album names are clickable; artist pages show their albums and
-  singles/EPs with **Show all** buttons and a **Show all** button for all songs, playlist entries
-  open their track lists, and album pages list their tracks. Press Esc to step back. Search uses
-  YouTube Music's public catalog, so it does not need your Aeri account; playback and queueing
-  still go through Aeri.
+  singles/EPs with **Show all** buttons and a **Show all** button for all songs, album and
+  playlist pages have **Play** and **Shuffle** buttons for the whole list and show their tracks.
+  Press Esc to step back. Search uses YouTube Music's public catalog, so it does not need your Aeri
+  account; playback and queueing still go through Aeri.
 - **Status bar item:** `♪ Song` / `‖ Song`, click to play or pause; shows `aeri off` with a setup
   tooltip when Aeri is not reachable.
 - **Commands and shortcuts** (all remappable in Orca Settings → Shortcuts / `~/.orca/keybindings.json`):

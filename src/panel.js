@@ -72,6 +72,8 @@ let searchShowAllSongs = false
 let searchCollapsed = { albums: false, songs: false, artists: false, playlists: false }
 let pendingPlayId = null
 let pendingPlayUntil = 0
+let collectionJob = null
+let collectionJobSeq = 0
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 function esc(value) {
@@ -152,6 +154,7 @@ function renderOffline() {
 }
 
 function updateOffline() {
+  collectionJob = null
   const sig = `${state.connection}|${state.error || ''}|${actionError || ''}`
   if (sig === offlineSig && app.firstElementChild) return
   offlineSig = sig
@@ -410,6 +413,7 @@ function updateConnected() {
     panel.classList.toggle('searching', searchOpen)
   }
   checkPendingPlay(snapshot)
+  pumpCollectionJob(snapshot)
 
   const badgeText = snapshot.playing ? 'Playing' : 'Paused'
   const badgeClass = `badge${snapshot.playing ? ' playing' : ''}`
@@ -852,12 +856,20 @@ function searchBrowseMarkup(view) {
       )
     })
     .join('')
+  const collectionActions =
+    (data.kind === 'album' || data.kind === 'playlist') && tracks.length > 0
+      ? `<div class="search-actions">
+          <button class="btn primary" type="button" data-act="browse-play-all">${ICON.smallPlay}<span>Play</span></button>
+          <button class="btn" type="button" data-act="browse-shuffle-all"><span>Shuffle</span></button>
+        </div>`
+      : ''
   return `${head}
     <div class="search-card">
       <div class="search-card-title">${esc(title)}</div>
       ${artistHtml ? `<div class="search-card-artist">${artistHtml}</div>` : ''}
       ${subtitle ? `<div class="search-card-meta">${esc(subtitle)}</div>` : ''}
     </div>
+    ${collectionActions}
     ${searchGroup(
       `browse-${data.kind}-${data.id}-songs`,
       data.kind === 'artist' ? 'Top songs' : 'Songs',
@@ -954,7 +966,7 @@ function openSearchBrowse(kind, id, params = null, label = '') {
   )
 }
 
-function showSearchNotice(message) {
+function showSearchNotice(message, sticky = false) {
   searchNotice = message
   clearTimeout(searchNoticeTimer)
   searchNoticeTimer = 0
@@ -963,7 +975,7 @@ function showSearchNotice(message) {
     setText(note, message)
     note.hidden = !message
   }
-  if (message) {
+  if (message && !sticky) {
     searchNoticeTimer = setTimeout(() => {
       searchNotice = ''
       searchNoticeTimer = 0
@@ -1076,6 +1088,92 @@ function checkPendingPlay(snapshot) {
   if (Number.isFinite(value)) void send(id ? { cmd: 'jump', value, id } : { cmd: 'jump', value })
 }
 
+function startCollectionJob(mode, title, tracks) {
+  const ids = []
+  const seen = new Set()
+  for (const track of Array.isArray(tracks) ? tracks : []) {
+    const id = track && typeof track.id === 'string' ? track.id : ''
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    ids.push(id)
+  }
+  if (ids.length === 0) return
+  if (mode === 'shuffle') {
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const temp = ids[i]
+      ids[i] = ids[j]
+      ids[j] = temp
+    }
+  }
+  const label = title || (mode === 'shuffle' ? 'Playlist' : 'Album')
+  const job = {
+    token: ++collectionJobSeq,
+    mode,
+    title: label,
+    ids,
+    phase: 'first',
+    nextRestIndex: ids.length - 1,
+    waitingId: ids[0],
+    jumpSent: false,
+    waitingUntil: Date.now() + 12000
+  }
+  collectionJob = job
+  showSearchNotice(`${mode === 'shuffle' ? 'Shuffling' : 'Playing'} “${label}”…`, true)
+  void send({ cmd: 'enqueue', value: ids[0], next: true })
+}
+
+function advanceCollectionJob(job) {
+  if (!collectionJob || collectionJob.token !== job.token) return
+  if (job.nextRestIndex < 1) {
+    collectionJob = null
+    showSearchNotice(`${job.mode === 'shuffle' ? 'Shuffling' : 'Playing'} “${job.title}”`)
+    return
+  }
+  const id = job.ids[job.nextRestIndex]
+  job.nextRestIndex -= 1
+  job.waitingId = id
+  job.waitingUntil = Date.now() + 12000
+  const sent = 1 + (job.ids.length - 1 - job.nextRestIndex)
+  showSearchNotice(
+    `${job.mode === 'shuffle' ? 'Shuffling' : 'Playing'} “${job.title}” · ${sent}/${job.ids.length}`,
+    true
+  )
+  void send({ cmd: 'enqueue', value: id, next: true })
+}
+
+function pumpCollectionJob(snapshot) {
+  const job = collectionJob
+  if (!job) return
+  if (Date.now() > job.waitingUntil) {
+    collectionJob = null
+    showSearchNotice(`Could not queue all songs from “${job.title}”`)
+    return
+  }
+  const items = Array.isArray(snapshot.up_next) ? snapshot.up_next : []
+  const first = items[0]
+  if (job.phase === 'first') {
+    if (snapshot.id && snapshot.id === job.waitingId) {
+      job.phase = 'rest'
+      advanceCollectionJob(job)
+      return
+    }
+    if (!job.jumpSent && first && first.id === job.waitingId) {
+      const value = Number(first.index)
+      if (Number.isFinite(value)) {
+        job.jumpSent = true
+        job.waitingUntil = Date.now() + 12000
+        void send({ cmd: 'jump', value, id: job.waitingId })
+      }
+    }
+    return
+  }
+  const waiting = job.waitingId
+  if ((first && first.id === waiting) || (snapshot.id && snapshot.id === waiting)) {
+    advanceCollectionJob(job)
+  }
+}
+
 /* ------------------------------------------------------------------ state and actions */
 
 function setState(next) {
@@ -1172,6 +1270,20 @@ app.addEventListener('click', (event) => {
   }
   if (act === 'search-clear') {
     clearSearch()
+    return
+  }
+  if (act === 'browse-play-all' || act === 'browse-shuffle-all') {
+    if (
+      searchView.type === 'browse' &&
+      searchView.data &&
+      (searchView.data.kind === 'album' || searchView.data.kind === 'playlist')
+    ) {
+      startCollectionJob(
+        act === 'browse-shuffle-all' ? 'shuffle' : 'play',
+        searchView.data.title,
+        searchView.data.tracks
+      )
+    }
     return
   }
   if (act === 'browse-songs') {
