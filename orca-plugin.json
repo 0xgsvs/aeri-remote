@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "aeri-remote",
   "name": "Aeri Remote",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Control Aeri (formerly ytm-rs) from Orca over its local remote WebSocket: now playing, playback controls, queue, status bar and shortcuts.",
   "author": {
     "name": "0xgsvs",
