@@ -25,7 +25,8 @@ running on the same computer even when your Orca workspaces live in WSL.
   the panel's localStorage, so a remounted panel returns to the same view.
 - **Song search:** click the magnifier in the panel header to search YouTube Music for songs,
   albums and artists. Results are grouped into **Albums**, **Songs** and **Artists** sections
-  (with Show all for songs). The play button on the left plays a song now; the row tools offer
+  (click a section heading to fold/unfold it; with Show all for songs). The play button on the
+  left plays a song now; the row tools offer
   **Play next** and **Add to queue**. Click a song's title to open its details sub-tab, where the
   artist and album names are clickable to browse that artist's top songs or that album's tracks.
   Press Esc or the magnifier again to return to Up next / lyrics. Search uses YouTube Music's

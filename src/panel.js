@@ -68,6 +68,7 @@ let searchStack = []
 let searchView = { type: 'results' }
 let searchResultsScroll = 0
 let searchShowAllSongs = false
+let searchCollapsed = { albums: false, songs: false, artists: false }
 let pendingPlayId = null
 let pendingPlayUntil = 0
 
@@ -679,8 +680,12 @@ function searchCardRowMarkup(kind, card) {
     </div>`
 }
 
-function searchGroup(title, body, action = '') {
-  return `<div class="search-group"><div class="search-group-head"><div class="search-group-title">${esc(title)}</div>${action}</div>${body}</div>`
+function searchGroup(key, title, body, action = '', collapsible = true) {
+  const collapsed = collapsible && Boolean(searchCollapsed[key])
+  const heading = collapsible
+    ? `<button class="search-group-toggle" type="button" data-act="search-toggle-group" data-group="${esc(key)}" aria-expanded="${collapsed ? 'false' : 'true'}"><span class="search-group-chevron">${ICON.down}</span><span class="search-group-title">${esc(title)}</span></button>`
+    : `<div class="search-group-title">${esc(title)}</div>`
+  return `<div class="search-group${collapsed ? ' collapsed' : ''}"><div class="search-group-head">${heading}${action}</div>${collapsed ? '' : `<div class="search-group-body">${body}</div>`}</div>`
 }
 
 function searchResultsMarkup(search) {
@@ -692,6 +697,7 @@ function searchResultsMarkup(search) {
   if (albums.length > 0) {
     groups.push(
       searchGroup(
+        'albums',
         'Albums',
         albums
           .slice(0, 5)
@@ -707,6 +713,7 @@ function searchResultsMarkup(search) {
         : ''
     groups.push(
       searchGroup(
+        'songs',
         'Songs',
         shownSongs.map((item) => searchTrackRowMarkup(item)).join(''),
         toggle
@@ -716,6 +723,7 @@ function searchResultsMarkup(search) {
   if (artists.length > 0) {
     groups.push(
       searchGroup(
+        'artists',
         'Artists',
         artists
           .slice(0, 5)
@@ -813,7 +821,13 @@ function searchBrowseMarkup(view) {
       ${artistHtml ? `<div class="search-card-artist">${artistHtml}</div>` : ''}
       ${subtitle ? `<div class="search-card-meta">${esc(subtitle)}</div>` : ''}
     </div>
-    ${searchGroup(data.kind === 'artist' ? 'Top songs' : 'Songs', list)}`
+    ${searchGroup(
+      data.kind === 'artist' ? 'artist-songs' : 'album-songs',
+      data.kind === 'artist' ? 'Top songs' : 'Songs',
+      list,
+      '',
+      false
+    )}`
 }
 
 function resetSearchNavigation() {
@@ -1114,6 +1128,16 @@ app.addEventListener('click', (event) => {
     if (box) searchResultsScroll = box.scrollTop
     searchShowAllSongs = !searchShowAllSongs
     renderSearchView()
+    return
+  }
+  if (act === 'search-toggle-group') {
+    const group = target.getAttribute('data-group') || ''
+    if (Object.prototype.hasOwnProperty.call(searchCollapsed, group)) {
+      const box = $('search-results')
+      if (box) searchResultsScroll = box.scrollTop
+      searchCollapsed[group] = !searchCollapsed[group]
+      renderSearchView()
+    }
     return
   }
   if (act === 'browse-album' || act === 'browse-artist') {
