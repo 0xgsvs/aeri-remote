@@ -13,14 +13,18 @@ import type {
   AeriCommand,
   AeriConnection,
   AeriCover,
+  AeriLyrics,
+  AeriLyricsInput,
   AeriSnapshot,
   AeriViewState
 } from './protocol'
+import { fetchLyrics } from './lyrics'
 
 const MAX_STATUS_TEXT = 64
 const MAX_TOOLTIP = 256
 const MAX_COVER_BYTES = 160 * 1024
 const MAX_COVER_CACHE = 24
+const MAX_LYRICS_CACHE = 16
 
 let client: AeriClient | null = null
 let view: AeriViewState = { connection: 'connecting', error: null, snapshot: null }
@@ -28,6 +32,8 @@ let cover: AeriCover = { id: null, url: null, dataUrl: null }
 let coverRequestSeq = 0
 let coverAbort: AbortController | null = null
 const coverCache = new Map<string, string>()
+const lyricsCache = new Map<string, AeriLyrics>()
+const lyricsInFlight = new Map<string, Promise<AeriLyrics>>()
 let lastStatusSig = ''
 
 function env(): Record<string, string | undefined> {
@@ -196,6 +202,42 @@ function sendCommand(command: AeriCommand): boolean {
   return client?.send(command) ?? false
 }
 
+function lyricsCacheKey(input: AeriLyricsInput): string {
+  const id = typeof input.id === 'string' && input.id ? input.id : ''
+  return [
+    id,
+    String(input.title || '').trim().toLowerCase(),
+    String(input.artist || '').trim().toLowerCase(),
+    typeof input.duration === 'number' ? Math.round(input.duration) : 0
+  ].join('|')
+}
+
+async function getLyrics(input: AeriLyricsInput): Promise<AeriLyrics> {
+  const key = lyricsCacheKey(input)
+  const cached = lyricsCache.get(key)
+  if (cached) {
+    lyricsCache.delete(key)
+    lyricsCache.set(key, cached)
+    return cached
+  }
+  const pending = lyricsInFlight.get(key)
+  if (pending) return pending
+  const job = fetchLyrics(input)
+    .then((result) => {
+      if (lyricsCache.size >= MAX_LYRICS_CACHE) {
+        const oldest = lyricsCache.keys().next().value
+        if (oldest !== undefined) lyricsCache.delete(oldest)
+      }
+      lyricsCache.set(key, result)
+      return result
+    })
+    .finally(() => {
+      lyricsInFlight.delete(key)
+    })
+  lyricsInFlight.set(key, job)
+  return job
+}
+
 function commandOrMessage(command: AeriCommand): string | undefined {
   if (sendCommand(command)) return undefined
   return 'Aeri remote control is not connected. Open Aeri → Settings → Connections → Stream Deck.'
@@ -207,11 +249,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   coverRequestSeq = 0
   coverAbort = null
   coverCache.clear()
+  lyricsCache.clear()
+  lyricsInFlight.clear()
   lastStatusSig = ''
   client = null
 
   orca.panels.handle('aeri.state', () => view)
   orca.panels.handle('aeri.cover', () => cover)
+  orca.panels.handle('aeri.lyrics', (input) => getLyrics(input))
   orca.panels.handle('aeri.command', (command) => {
     if (!isAeriCommand(command)) return { sent: false }
     return { sent: sendCommand(command) }
@@ -272,4 +317,5 @@ export function deactivate(): void {
   }
   client?.stop()
   client = null
+  lyricsInFlight.clear()
 }

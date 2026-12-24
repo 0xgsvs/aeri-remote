@@ -24,7 +24,8 @@
         "title": "Aeri",
         "icon": "play",
         "entry": "src/panel.html",
-        "ui": "html"
+        "ui": "html",
+        "whenHidden": "keep"
       }
     ],
     "commands": [

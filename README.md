@@ -17,7 +17,13 @@ running on the same computer even when your Orca workspaces live in WSL.
 
 - **Aeri sidebar panel (HTML panel):** album cover art, now playing (title, artist, album, queue
   position), play/pause, previous/next, seek slider, volume slider, shuffle/repeat, like/dislike,
-  and the Up next queue (click a row to jump to it).
+  and the Up next queue (click a row to jump to it, reorder with up/down, or remove it).
+- **Expanded now-playing view:** click the current song (cover/title) to expand it: large centered
+  cover, title/artist/album card below, and lyrics in place of Up next. Click the song or Back
+  (or press the header back button) to return to Up next.
+- **Lyrics:** fetched lazily only when the expanded view is open, from [LRCLIB](https://lrclib.net)
+  (synced LRC lines highlight and scroll with playback; click a line to seek; plain lyrics shown
+  when no synced version exists).
 - **Status bar item:** `♪ Song` / `‖ Song`, click to play or pause; shows `aeri off` with a setup
   tooltip when Aeri is not reachable.
 - **Commands and shortcuts** (all remappable in Orca Settings → Shortcuts / `~/.orca/keybindings.json`):
@@ -47,6 +53,16 @@ files). The worker:
 - the panel falls back to a ♪ tile when there is no cover or the image fails to load
 
 The panel frame itself makes no network requests.
+
+## Lyrics and privacy
+
+Opening the expanded view asks the plugin worker for lyrics. The worker sends only the current
+track's title, artist, album and duration to `https://lrclib.net/api/search`; nothing is sent while
+the panel stays in its normal Up next view. Lyrics are cached in memory for the last 16 tracks.
+
+The panel is an HTML panel with `whenHidden: "keep"` and updates its DOM in place instead of
+re-rendering the whole panel on each one-second position snapshot, so the cover image and scroll
+position stay stable.
 
 ## Develop
 

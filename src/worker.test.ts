@@ -150,11 +150,20 @@ test('connects, mirrors snapshots, fetches cover art, sends commands and updates
     assert.deepEqual(await worker.request('aeri.command', { cmd: 'seek', value: 10 }), {
       sent: true
     })
+    assert.deepEqual(await worker.request('aeri.command', { cmd: 'move', value: 4, to: 5, id: 'next1234567' }), {
+      sent: true
+    })
     assert.equal(await worker.command('aeri.next'), undefined)
     assert.equal(await worker.command('aeri.prev'), undefined)
     assert.deepEqual(
       socket!.sent.map((line) => JSON.parse(line)),
-      [{ cmd: 'toggle' }, { cmd: 'seek', value: 10 }, { cmd: 'next' }, { cmd: 'prev' }]
+      [
+        { cmd: 'toggle' },
+        { cmd: 'seek', value: 10 },
+        { cmd: 'move', value: 4, to: 5, id: 'next1234567' },
+        { cmd: 'next' },
+        { cmd: 'prev' }
+      ]
     )
 
     socket!.message({ ...snapshot, playing: false, cover_url: null })
@@ -188,6 +197,68 @@ test('connects, mirrors snapshots, fetches cover art, sends commands and updates
     )
     assert.deepEqual(worker.refusals, [])
 
+    await worker.deactivate()
+  } finally {
+    globals.WebSocket = saved.WebSocket
+    globals.fetch = saved.fetch
+    if (env) {
+      if (saved.AERI_REMOTE_URL === undefined) delete env.AERI_REMOTE_URL
+      else env.AERI_REMOTE_URL = saved.AERI_REMOTE_URL
+      if (saved.ORCA_PLUGIN_TEST_ROOT === undefined) delete env.ORCA_PLUGIN_TEST_ROOT
+      else env.ORCA_PLUGIN_TEST_ROOT = saved.ORCA_PLUGIN_TEST_ROOT
+      if (saved.ORCA_PLUGIN_CHECK_PANELS === undefined) delete env.ORCA_PLUGIN_CHECK_PANELS
+      else env.ORCA_PLUGIN_CHECK_PANELS = saved.ORCA_PLUGIN_CHECK_PANELS
+    }
+  }
+})
+
+test('serves LRCLIB lyrics lazily and caches the result', async () => {
+  const globals = globalThis as unknown as FakeGlobals
+  const env = globals.process?.env
+  const saved = {
+    WebSocket: globals.WebSocket,
+    fetch: globals.fetch,
+    AERI_REMOTE_URL: env?.AERI_REMOTE_URL,
+    ORCA_PLUGIN_TEST_ROOT: env?.ORCA_PLUGIN_TEST_ROOT,
+    ORCA_PLUGIN_CHECK_PANELS: env?.ORCA_PLUGIN_CHECK_PANELS
+  }
+  if (env) {
+    env.AERI_REMOTE_URL = 'ws://127.0.0.1:26540'
+    delete env.ORCA_PLUGIN_TEST_ROOT
+    delete env.ORCA_PLUGIN_CHECK_PANELS
+  }
+  globals.WebSocket = FakeSocket
+  let fixtures = 0
+  globals.fetch = async () => {
+    fixtures++
+    return {
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => [
+        { duration: 213, syncedLyrics: '[00:02.00]Hello', plainLyrics: 'Hello' }
+      ]
+    }
+  }
+  FakeSocket.last = null
+  try {
+    const worker = await mountWorker(workerModule, { host: mockHost() })
+    const socket = latestSocket()
+    assert.ok(socket)
+    socket!.open()
+    const input = {
+      id: snapshot.id,
+      title: 'Song Title',
+      artist: 'Artist Name',
+      album: 'Album Name',
+      duration: 213
+    }
+    const first = await worker.request('aeri.lyrics', input)
+    assert.equal(first.found, true)
+    assert.equal(first.synced, true)
+    assert.deepEqual(first.lines, [{ time: 2, text: 'Hello' }])
+    const second = await worker.request('aeri.lyrics', input)
+    assert.deepEqual(second, first)
+    assert.equal(fixtures, 1, 'second request comes from the cache')
     await worker.deactivate()
   } finally {
     globals.WebSocket = saved.WebSocket

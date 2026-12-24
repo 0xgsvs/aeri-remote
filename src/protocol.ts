@@ -54,10 +54,33 @@ export type AeriCommand =
   | { cmd: 'remove'; value: number; id?: string }
   | { cmd: 'move'; value: number; to: number; id?: string }
 
+export type AeriLyricLine = {
+  time: number | null
+  text: string
+}
+
+export type AeriLyrics = {
+  id: string | null
+  found: boolean
+  synced: boolean
+  source: 'lrclib' | null
+  lines: AeriLyricLine[]
+  error: string | null
+}
+
+export type AeriLyricsInput = {
+  id: string | null
+  title: string
+  artist: string
+  album: string | null
+  duration: number
+}
+
 declare module 'orca' {
   interface PluginRequests {
     'aeri.state': { output: AeriViewState }
     'aeri.cover': { output: AeriCover }
+    'aeri.lyrics': { input: AeriLyricsInput; output: AeriLyrics }
     'aeri.command': { input: AeriCommand; output: { sent: boolean } }
     'aeri.reconnect': { output: { ok: true } }
   }
