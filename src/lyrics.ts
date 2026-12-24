@@ -5,7 +5,7 @@ import { parseEnhancedLrc, parseQrc, parseStreamProviders, parseTtml } from './l
 
 const LRCLIB_SEARCH = 'https://lrclib.net/api/search'
 const LYRICS_PROXY = 'https://lyrics.aerimusic.app/v2/lyrics'
-const USER_AGENT = 'AeriRemote/0.4.0 (https://github.com/0xgsvs/aeri-remote)'
+const USER_AGENT = 'AeriRemote/0.5.0 (https://github.com/0xgsvs/aeri-remote)'
 const MAX_DURATION_DRIFT_SECONDS = 3
 const REQUEST_TIMEOUT_MS = 7000
 const PROXY_TIMEOUT_MS = 18000
