@@ -2,7 +2,7 @@
 import type { AeriLyricLine, AeriLyrics, AeriLyricsInput } from './protocol'
 
 const LRCLIB_SEARCH = 'https://lrclib.net/api/search'
-const USER_AGENT = 'AeriRemote/0.1.0 (https://github.com/0xgsvs/aeri-remote)'
+const USER_AGENT = 'AeriRemote/0.2.0 (https://github.com/0xgsvs/aeri-remote)'
 const MAX_DURATION_DRIFT_SECONDS = 3
 const REQUEST_TIMEOUT_MS = 7000
 
