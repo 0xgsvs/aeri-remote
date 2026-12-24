@@ -18,7 +18,9 @@ const ICON = {
   remove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-  playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l9 7-9 7z"/><path d="M18 5v14"/></svg>'
+  playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l9 7-9 7z"/><path d="M18 5v14"/></svg>',
+  album: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  artist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>'
 }
 
 const DETAIL_KEY = 'aeri.detail'
@@ -57,13 +59,15 @@ let lyricsFollow = true
 let lyricsIgnoreScrollUntil = 0
 let searchOpen = false
 let searchQuery = ''
-let search = { query: '', status: 'idle', results: [], error: null }
+let search = { query: '', status: 'idle', songs: [], albums: [], artists: [], error: null }
 let searchSeq = 0
 let searchDebounce = 0
 let searchNotice = ''
 let searchNoticeTimer = 0
-let searchSelectedId = null
+let searchStack = []
+let searchView = { type: 'results' }
 let searchResultsScroll = 0
+let searchShowAllSongs = false
 let pendingPlayId = null
 let pendingPlayUntil = 0
 
@@ -208,11 +212,12 @@ function buildConnectedSkeleton() {
 
       <div class="search-section" id="search-section">
         <div class="search-bar" id="search-bar">
-          <input class="search-input" id="search-input" type="search" placeholder="Search songs on YouTube Music…" autocomplete="off" spellcheck="false" aria-label="Search songs">
+          <input class="search-input" id="search-input" type="search" placeholder="Search songs, albums, artists" autocomplete="off" spellcheck="false" aria-label="Search songs, albums, artists">
         </div>
         <p class="search-note" id="search-note" hidden></p>
         <div class="search-results" id="search-results"></div>
         <div class="search-detail" id="search-detail" hidden></div>
+        <div class="search-browse" id="search-browse" hidden></div>
       </div>
 
       <div class="queue-section" id="queue-section">
@@ -633,66 +638,94 @@ function syncSearchControls() {
   if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label)
 }
 
-function searchResultsMarkup(results) {
-  return results
-    .map((item) => {
-      const title = item.title || 'Untitled'
-      const meta = [
-        item.artist || 'Unknown artist',
-        item.album || '',
-        item.duration !== null && item.duration !== undefined ? clock(item.duration) : ''
-      ]
-        .filter(Boolean)
-        .join(' · ')
-      return `
-        <div class="track-row search-row">
-          <button class="search-play" type="button" data-act="search-play" data-id="${esc(item.id)}" aria-label="Play ${esc(title)} now" title="Play now">
-            <span class="track-icon">${ICON.smallPlay}</span>
-          </button>
-          <button class="search-title" type="button" data-act="search-details" data-id="${esc(item.id)}" title="Show song details">
-            <span class="track-text">
-              <span class="track-title">${esc(title)}</span>
-              <span class="track-sub">${esc(meta)}</span>
-            </span>
-          </button>
-          <span class="track-tools">
-            <button class="tool" type="button" data-act="search-play-next" data-id="${esc(item.id)}" data-title="${esc(title)}" aria-label="Play ${esc(title)} next" title="Play next">${ICON.playNext}</button>
-            <button class="tool" type="button" data-act="search-enqueue" data-id="${esc(item.id)}" data-title="${esc(title)}" aria-label="Add ${esc(title)} to queue" title="Add to queue">${ICON.plus}</button>
-          </span>
-        </div>`
-    })
-    .join('')
+function searchTrackMeta(item) {
+  const duration = item.duration !== null && item.duration !== undefined ? clock(item.duration) : ''
+  return [item.artist || 'Unknown artist', item.album || '', duration].filter(Boolean).join(' · ')
 }
 
-function selectedSearchResult() {
-  if (!searchSelectedId) return null
-  const results = Array.isArray(search.results) ? search.results : []
-  return results.find((item) => item && item.id === searchSelectedId) || null
-}
-
-function searchDetailMarkup(item) {
+function searchTrackRowMarkup(item, subtitle) {
   const title = item.title || 'Untitled'
-  const artist = item.artist || 'Unknown artist'
-  const meta = [
-    item.album || '',
-    item.duration !== null && item.duration !== undefined ? clock(item.duration) : ''
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const sub = subtitle === undefined ? searchTrackMeta(item) : subtitle
   return `
-    <div class="search-detail-head">
-      <button class="btn search-back" type="button" data-act="search-back">${ICON.back}<span>Back to results</span></button>
-    </div>
-    <div class="search-card">
-      <div class="search-card-title">${esc(title)}</div>
-      <div class="search-card-artist">${esc(artist)}</div>
-      ${meta ? `<div class="search-card-meta">${esc(meta)}</div>` : ''}
-    </div>
-    <div class="search-actions">
-      <button class="btn primary" type="button" data-act="search-play" data-id="${esc(item.id)}" title="Play ${esc(title)} now">${ICON.smallPlay}<span>Play now</span></button>
-      <button class="btn" type="button" data-act="search-play-next" data-id="${esc(item.id)}" data-title="${esc(title)}">${ICON.playNext}<span>Play next</span></button>
-      <button class="btn" type="button" data-act="search-enqueue" data-id="${esc(item.id)}" data-title="${esc(title)}">${ICON.plus}<span>Add to queue</span></button>
+    <div class="track-row search-row">
+      <button class="search-play" type="button" data-act="search-play" data-id="${esc(item.id)}" aria-label="Play ${esc(title)} now" title="Play now">
+        <span class="track-icon">${ICON.smallPlay}</span>
+      </button>
+      <button class="search-title" type="button" data-act="search-details" data-id="${esc(item.id)}" title="Show song details">
+        <span class="track-text">
+          <span class="track-title">${esc(title)}</span>
+          ${sub ? `<span class="track-sub">${esc(sub)}</span>` : ''}
+        </span>
+      </button>
+      <span class="track-tools">
+        <button class="tool" type="button" data-act="search-play-next" data-id="${esc(item.id)}" data-title="${esc(title)}" aria-label="Play ${esc(title)} next" title="Play next">${ICON.playNext}</button>
+        <button class="tool" type="button" data-act="search-enqueue" data-id="${esc(item.id)}" data-title="${esc(title)}" aria-label="Add ${esc(title)} to queue" title="Add to queue">${ICON.plus}</button>
+      </span>
     </div>`
+}
+
+function searchCardRowMarkup(kind, card) {
+  const title = card.title || 'Untitled'
+  const subtitle = card.subtitle || ''
+  return `
+    <div class="track-row search-row">
+      <button class="search-title browse-title" type="button" data-act="browse-${kind}" data-id="${esc(card.id)}" title="Open ${esc(title)}">
+        <span class="track-icon">${kind === 'album' ? ICON.album : ICON.artist}</span>
+        <span class="track-text">
+          <span class="track-title">${esc(title)}</span>
+          ${subtitle ? `<span class="track-sub">${esc(subtitle)}</span>` : ''}
+        </span>
+      </button>
+    </div>`
+}
+
+function searchGroup(title, body, action = '') {
+  return `<div class="search-group"><div class="search-group-head"><div class="search-group-title">${esc(title)}</div>${action}</div>${body}</div>`
+}
+
+function searchResultsMarkup(search) {
+  const songs = Array.isArray(search.songs) ? search.songs : []
+  const albums = Array.isArray(search.albums) ? search.albums : []
+  const artists = Array.isArray(search.artists) ? search.artists : []
+  const shownSongs = searchShowAllSongs ? songs : songs.slice(0, 5)
+  const groups = []
+  if (albums.length > 0) {
+    groups.push(
+      searchGroup(
+        'Albums',
+        albums
+          .slice(0, 5)
+          .map((card) => searchCardRowMarkup('album', card))
+          .join('')
+      )
+    )
+  }
+  if (songs.length > 0) {
+    const toggle =
+      songs.length > 5
+        ? `<button class="btn search-more" type="button" data-act="search-songs-toggle">${searchShowAllSongs ? 'Show less' : 'Show all'}</button>`
+        : ''
+    groups.push(
+      searchGroup(
+        'Songs',
+        shownSongs.map((item) => searchTrackRowMarkup(item)).join(''),
+        toggle
+      )
+    )
+  }
+  if (artists.length > 0) {
+    groups.push(
+      searchGroup(
+        'Artists',
+        artists
+          .slice(0, 5)
+          .map((card) => searchCardRowMarkup('artist', card))
+          .join('')
+      )
+    )
+  }
+  if (groups.length === 0) return '<p class="empty">No results found.</p>'
+  return groups.join('')
 }
 
 function renderSearchResults(resetScroll = true) {
@@ -704,31 +737,138 @@ function renderSearchResults(resetScroll = true) {
   } else if (search.status === 'error') {
     html = `<p class="empty">${esc(search.error || 'Search failed.')}</p>`
   } else if (search.status === 'loaded') {
-    html =
-      search.results.length === 0
-        ? '<p class="empty">No songs found.</p>'
-        : searchResultsMarkup(search.results)
+    html = searchResultsMarkup(search)
   } else {
-    html = '<p class="empty">Search YouTube Music for songs, then play one now or add it to the queue.</p>'
+    html = ''
   }
   box.innerHTML = html
   if (resetScroll) box.scrollTop = 0
 }
 
+function inlineBrowseLink(kind, id, text) {
+  return `<button class="inline-link" type="button" data-act="browse-${kind}" data-id="${esc(id)}">${esc(text)}</button>`
+}
+
+function searchDetailMarkup(item) {
+  const title = item.title || 'Untitled'
+  const artist = item.artist || 'Unknown artist'
+  const artistHtml = item.artistId ? inlineBrowseLink('artist', item.artistId, artist) : esc(artist)
+  const metaParts = []
+  if (item.album) {
+    metaParts.push(item.albumId ? inlineBrowseLink('album', item.albumId, item.album) : esc(item.album))
+  }
+  if (item.duration !== null && item.duration !== undefined) metaParts.push(esc(clock(item.duration)))
+  return `
+    <div class="search-detail-head">
+      <button class="btn search-back" type="button" data-act="search-back">${ICON.back}<span>Back</span></button>
+    </div>
+    <div class="search-card">
+      <div class="search-card-title">${esc(title)}</div>
+      <div class="search-card-artist">${artistHtml}</div>
+      ${metaParts.length ? `<div class="search-card-meta">${metaParts.join(' · ')}</div>` : ''}
+    </div>
+    <div class="search-actions">
+      <button class="btn primary" type="button" data-act="search-play" data-id="${esc(item.id)}" title="Play ${esc(title)} now">${ICON.smallPlay}<span>Play now</span></button>
+      <button class="btn" type="button" data-act="search-play-next" data-id="${esc(item.id)}" data-title="${esc(title)}">${ICON.playNext}<span>Play next</span></button>
+      <button class="btn" type="button" data-act="search-enqueue" data-id="${esc(item.id)}" data-title="${esc(title)}">${ICON.plus}<span>Add to queue</span></button>
+    </div>`
+}
+
+function searchBrowseMarkup(view) {
+  const head = `<div class="search-detail-head"><button class="btn search-back" type="button" data-act="search-back">${ICON.back}<span>Back</span></button></div>`
+  if (view.status === 'loading') {
+    return `${head}<p class="empty">Loading…</p>`
+  }
+  if (view.status === 'error' || !view.data || view.data.error) {
+    return `${head}<p class="empty">${esc(view.error || view.data?.error || 'Could not load this page.')}</p>`
+  }
+  const data = view.data
+  const title = data.title || (data.kind === 'artist' ? 'Artist' : 'Album')
+  const artistHtml =
+    data.kind === 'album' && data.artist
+      ? data.artistId
+        ? inlineBrowseLink('artist', data.artistId, data.artist)
+        : esc(data.artist)
+      : ''
+  const subtitle =
+    data.subtitle && !(data.kind === 'artist' && data.subtitle === 'Artist') ? data.subtitle : ''
+  const tracks = Array.isArray(data.tracks) ? data.tracks : []
+  const trackSubtitle = (item) => {
+    if (data.kind === 'album') {
+      return item.duration !== null && item.duration !== undefined ? clock(item.duration) : ''
+    }
+    return [
+      item.album || '',
+      item.duration !== null && item.duration !== undefined ? clock(item.duration) : ''
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
+  const list = tracks.length
+    ? tracks.map((item) => searchTrackRowMarkup(item, trackSubtitle(item))).join('')
+    : '<p class="empty">No songs found.</p>'
+  return `${head}
+    <div class="search-card">
+      <div class="search-card-title">${esc(title)}</div>
+      ${artistHtml ? `<div class="search-card-artist">${artistHtml}</div>` : ''}
+      ${subtitle ? `<div class="search-card-meta">${esc(subtitle)}</div>` : ''}
+    </div>
+    ${searchGroup(data.kind === 'artist' ? 'Top songs' : 'Songs', list)}`
+}
+
+function resetSearchNavigation() {
+  searchStack = []
+  searchView = { type: 'results' }
+  searchResultsScroll = 0
+  searchShowAllSongs = false
+}
+
+function findSearchTrack(id) {
+  const lists = []
+  if (search && Array.isArray(search.songs)) lists.push(search.songs)
+  for (const view of [searchView, ...searchStack]) {
+    if (view && view.type === 'browse' && view.data && Array.isArray(view.data.tracks)) {
+      lists.push(view.data.tracks)
+    }
+  }
+  for (const list of lists) {
+    const found = list.find((item) => item && item.id === id)
+    if (found) return found
+  }
+  return null
+}
+
+function pushSearchView(next) {
+  if (searchView.type !== 'results') searchStack.push(searchView)
+  searchView = next
+  renderSearchView()
+}
+
+function popSearchView() {
+  searchView = searchStack.pop() || { type: 'results' }
+  renderSearchView()
+}
+
 function renderSearchView() {
   const input = $('search-input')
   if (input && input.value !== searchQuery) input.value = searchQuery
-  const selected = selectedSearchResult()
+  const view = searchView
+  const inResults = view.type === 'results'
   const section = $('search-section')
-  if (section) section.classList.toggle('detail', Boolean(selected))
+  if (section) section.classList.toggle('detail', !inResults)
   const bar = $('search-bar')
-  if (bar) bar.hidden = Boolean(selected)
+  if (bar) bar.hidden = !inResults
   const resultsBox = $('search-results')
-  if (resultsBox) resultsBox.hidden = Boolean(selected)
+  if (resultsBox) resultsBox.hidden = !inResults
   const detail = $('search-detail')
   if (detail) {
-    detail.hidden = !selected
-    detail.innerHTML = selected ? searchDetailMarkup(selected) : ''
+    detail.hidden = view.type !== 'detail'
+    detail.innerHTML = view.type === 'detail' ? searchDetailMarkup(view.track) : ''
+  }
+  const browseBox = $('search-browse')
+  if (browseBox) {
+    browseBox.hidden = view.type !== 'browse'
+    browseBox.innerHTML = view.type === 'browse' ? searchBrowseMarkup(view) : ''
   }
   const note = $('search-note')
   if (note) {
@@ -736,7 +876,29 @@ function renderSearchView() {
     note.hidden = !searchNotice
   }
   renderSearchResults(false)
-  if (resultsBox && !selected) resultsBox.scrollTop = searchResultsScroll
+  if (resultsBox && inResults) resultsBox.scrollTop = searchResultsScroll
+}
+
+function openSearchBrowse(kind, id) {
+  if (!id) return
+  const view = { type: 'browse', kind, id, status: 'loading', data: null, error: null }
+  pushSearchView(view)
+  void request('aeri.browse', { kind, id }).then(
+    (result) => {
+      if (searchView !== view) return
+      const error = result && typeof result.error === 'string' && result.error ? result.error : null
+      view.status = error ? 'error' : 'loaded'
+      view.data = result && typeof result === 'object' ? result : null
+      view.error = error
+      renderSearchView()
+    },
+    (error) => {
+      if (searchView !== view) return
+      view.status = 'error'
+      view.error = errorText(error)
+      renderSearchView()
+    }
+  )
 }
 
 function showSearchNotice(message) {
@@ -768,7 +930,7 @@ function setSearchOpen(next) {
   syncSearchControls()
   if (searchOpen) {
     renderSearchView()
-    if (!selectedSearchResult()) {
+    if (searchView.type === 'results') {
       const input = $('search-input')
       if (input) {
         input.focus()
@@ -776,8 +938,7 @@ function setSearchOpen(next) {
       }
     }
   } else {
-    searchSelectedId = null
-    searchResultsScroll = 0
+    resetSearchNavigation()
   }
 }
 
@@ -793,9 +954,8 @@ function scheduleSearch() {
   const query = searchQuery.trim()
   if (!query) {
     searchSeq++
-    searchSelectedId = null
-    searchResultsScroll = 0
-    search = { query: '', status: 'idle', results: [], error: null }
+    resetSearchNavigation()
+    search = { query: '', status: 'idle', songs: [], albums: [], artists: [], error: null }
     renderSearchView()
     return
   }
@@ -810,19 +970,20 @@ async function runSearch(query) {
   const clean = String(query || '').trim()
   if (!clean) return
   const seq = ++searchSeq
-  searchSelectedId = null
-  searchResultsScroll = 0
-  search = { query: clean, status: 'loading', results: [], error: null }
+  resetSearchNavigation()
+  search = { query: clean, status: 'loading', songs: [], albums: [], artists: [], error: null }
   renderSearchView()
   try {
     const result = await request('aeri.search', { query: clean })
     if (seq !== searchSeq) return
-    const results = Array.isArray(result?.results) ? result.results : []
+    const songs = Array.isArray(result?.songs) ? result.songs : []
+    const albums = Array.isArray(result?.albums) ? result.albums : []
+    const artists = Array.isArray(result?.artists) ? result.artists : []
     const error = typeof result?.error === 'string' && result.error ? result.error : null
-    search = { query: clean, status: error ? 'error' : 'loaded', results, error }
+    search = { query: clean, status: error ? 'error' : 'loaded', songs, albums, artists, error }
   } catch (error) {
     if (seq !== searchSeq) return
-    search = { query: clean, status: 'error', results: [], error: errorText(error) }
+    search = { query: clean, status: 'error', songs: [], albums: [], artists: [], error: errorText(error) }
   }
   renderSearchView()
 }
@@ -948,19 +1109,31 @@ app.addEventListener('click', (event) => {
     setSearchOpen(!searchOpen)
     return
   }
-  if (act === 'search-details') {
-    const id = target.getAttribute('data-id') || ''
-    const item = (search.results || []).find((result) => result && result.id === id)
-    if (!item) return
-    const resultsBox = $('search-results')
-    searchResultsScroll = resultsBox ? resultsBox.scrollTop : 0
-    searchSelectedId = id
+  if (act === 'search-songs-toggle') {
+    const box = $('search-results')
+    if (box) searchResultsScroll = box.scrollTop
+    searchShowAllSongs = !searchShowAllSongs
     renderSearchView()
     return
   }
+  if (act === 'browse-album' || act === 'browse-artist') {
+    const id = target.getAttribute('data-id') || ''
+    if (id) openSearchBrowse(act === 'browse-artist' ? 'artist' : 'album', id)
+    return
+  }
+  if (act === 'search-details') {
+    const id = target.getAttribute('data-id') || ''
+    const item = findSearchTrack(id)
+    if (!item) return
+    if (searchView.type === 'results') {
+      const resultsBox = $('search-results')
+      searchResultsScroll = resultsBox ? resultsBox.scrollTop : 0
+    }
+    pushSearchView({ type: 'detail', track: item })
+    return
+  }
   if (act === 'search-back') {
-    searchSelectedId = null
-    renderSearchView()
+    popSearchView()
     return
   }
   if (act === 'search-play') {
@@ -1045,8 +1218,7 @@ app.addEventListener('input', (event) => {
     if (label) label.textContent = text
     lastVolume = text
   } else if (target.id === 'search-input') {
-    searchSelectedId = null
-    searchResultsScroll = 0
+    resetSearchNavigation()
     searchQuery = target.value
     scheduleSearch()
   }
@@ -1056,12 +1228,8 @@ app.addEventListener('keydown', (event) => {
   const target = event.target
   if (event.key === 'Escape' && searchOpen) {
     event.preventDefault()
-    if (selectedSearchResult()) {
-      searchSelectedId = null
-      renderSearchView()
-    } else {
-      setSearchOpen(false)
-    }
+    if (searchView.type !== 'results') popSearchView()
+    else setSearchOpen(false)
     return
   }
   if (event.key === 'Enter' && target instanceof Element && target.id === 'search-input') {

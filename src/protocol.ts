@@ -80,18 +80,46 @@ export type AeriSearchTrack = {
   id: string
   title: string
   artist: string
+  artistId: string | null
   album: string | null
+  albumId: string | null
   duration: number | null
+}
+
+export type AeriSearchCard = {
+  id: string
+  title: string
+  subtitle: string
 }
 
 export type AeriSearch = {
   query: string
-  results: AeriSearchTrack[]
+  songs: AeriSearchTrack[]
+  albums: AeriSearchCard[]
+  artists: AeriSearchCard[]
   error: string | null
 }
 
 export type AeriSearchInput = {
   query: string
+}
+
+export type AeriBrowseKind = 'album' | 'artist'
+
+export type AeriBrowseInput = {
+  kind: AeriBrowseKind
+  id: string
+}
+
+export type AeriBrowse = {
+  kind: AeriBrowseKind
+  id: string
+  title: string
+  subtitle: string | null
+  artist: string | null
+  artistId: string | null
+  tracks: AeriSearchTrack[]
+  error: string | null
 }
 
 declare module 'orca' {
@@ -100,6 +128,7 @@ declare module 'orca' {
     'aeri.cover': { output: AeriCover }
     'aeri.lyrics': { input: AeriLyricsInput; output: AeriLyrics }
     'aeri.search': { input: AeriSearchInput; output: AeriSearch }
+    'aeri.browse': { input: AeriBrowseInput; output: AeriBrowse }
     'aeri.command': { input: AeriCommand; output: { sent: boolean } }
     'aeri.reconnect': { output: { ok: true } }
   }

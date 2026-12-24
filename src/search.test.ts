@@ -1,28 +1,30 @@
-// YouTube Music search parsing tests (no network: fetch is stubbed).
+// YouTube Music search and browse parsing tests (no network: fetch is stubbed).
 import { assert, test } from 'orca/testing'
-import { fetchSearch, parseSearchResponse } from './search'
+import {
+  fetchBrowse,
+  fetchSearch,
+  parseAlbumBrowse,
+  parseArtistBrowse,
+  parseSearchAlbums,
+  parseSearchArtists,
+  parseSearchSongs
+} from './search'
 
-function row(options: {
-  title: string
-  meta: string
-  videoId?: string
-  plays?: string
-}): unknown {
-  const runs = [{ text: options.title }]
-  const metaRuns = [{ text: options.meta }]
+function browseRun(text: string, id: string, pageType: string): unknown {
   return {
-    musicResponsiveListItemRenderer: {
-      flexColumns: [
-        { musicResponsiveListItemFlexColumnRenderer: { text: { runs } } },
-        { musicResponsiveListItemFlexColumnRenderer: { text: { runs: metaRuns } } },
-        { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: options.plays || '1K plays' }] } } }
-      ],
-      ...(options.videoId ? { playlistItemData: { videoId: options.videoId } } : {})
+    text,
+    navigationEndpoint: {
+      browseEndpoint: {
+        browseId: id,
+        browseEndpointContextSupportedConfigs: {
+          browseEndpointContextMusicConfig: { pageType }
+        }
+      }
     }
   }
 }
 
-function responseWith(rows: unknown[]): unknown {
+function searchResponse(rows: unknown[]): unknown {
   return {
     contents: {
       tabbedSearchResultsRenderer: {
@@ -42,64 +44,367 @@ function responseWith(rows: unknown[]): unknown {
   }
 }
 
-test('parses song rows with artist, album and duration', () => {
-  const results = parseSearchResponse(
-    responseWith([
-      row({ title: 'Shape of You', meta: 'Ed Sheeran • ÷ (Deluxe) • 3:54', videoId: 'xTvyyoF_LZY' }),
-      row({ title: 'Solo Song', meta: 'Some Artist • 2:05', videoId: 'abcdefghijk' })
+function songRow(options: {
+  title: string
+  artist?: string
+  artistId?: string
+  album?: string
+  albumId?: string
+  duration?: string
+  videoId?: string
+}): unknown {
+  const metaRuns: unknown[] = []
+  if (options.artist) {
+    metaRuns.push(
+      options.artistId
+        ? browseRun(options.artist, options.artistId, 'MUSIC_PAGE_TYPE_ARTIST')
+        : { text: options.artist }
+    )
+  }
+  if (options.album) {
+    if (metaRuns.length > 0) metaRuns.push({ text: ' • ' })
+    metaRuns.push(
+      options.albumId
+        ? browseRun(options.album, options.albumId, 'MUSIC_PAGE_TYPE_ALBUM')
+        : { text: options.album }
+    )
+  }
+  if (options.duration) {
+    if (metaRuns.length > 0) metaRuns.push({ text: ' • ' })
+    metaRuns.push({ text: options.duration })
+  }
+  return {
+    musicResponsiveListItemRenderer: {
+      flexColumns: [
+        { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: options.title }] } } },
+        { musicResponsiveListItemFlexColumnRenderer: { text: { runs: metaRuns } } }
+      ],
+      ...(options.videoId ? { playlistItemData: { videoId: options.videoId } } : {})
+    }
+  }
+}
+
+function cardRow(options: { title: string; subtitle: string; id: string; pageType: string }): unknown {
+  return {
+    musicResponsiveListItemRenderer: {
+      flexColumns: [
+        { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: options.title }] } } },
+        { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: options.subtitle }] } } }
+      ],
+      navigationEndpoint: {
+        browseEndpoint: {
+          browseId: options.id,
+          browseEndpointContextSupportedConfigs: {
+            browseEndpointContextMusicConfig: { pageType: options.pageType }
+          }
+        }
+      }
+    }
+  }
+}
+
+test('parses song rows with artist/album ids and duration', () => {
+  const results = parseSearchSongs(
+    searchResponse([
+      songRow({
+        title: 'Shape of You',
+        artist: 'Ed Sheeran',
+        artistId: 'UClmXPfaYhXOYsNn_QUyheWQ',
+        album: '÷ (Deluxe)',
+        albumId: 'MPREb_T5s950Swfdy',
+        duration: '3:54',
+        videoId: 'xTvyyoF_LZY'
+      }),
+      songRow({ title: 'Solo Song', artist: 'Some Artist', duration: '2:05', videoId: 'abcdefghijk' })
     ])
   )
   assert.deepEqual(results, [
-    { id: 'xTvyyoF_LZY', title: 'Shape of You', artist: 'Ed Sheeran', album: '÷ (Deluxe)', duration: 234 },
-    { id: 'abcdefghijk', title: 'Solo Song', artist: 'Some Artist', album: null, duration: 125 }
+    {
+      id: 'xTvyyoF_LZY',
+      title: 'Shape of You',
+      artist: 'Ed Sheeran',
+      artistId: 'UClmXPfaYhXOYsNn_QUyheWQ',
+      album: '÷ (Deluxe)',
+      albumId: 'MPREb_T5s950Swfdy',
+      duration: 234
+    },
+    {
+      id: 'abcdefghijk',
+      title: 'Solo Song',
+      artist: 'Some Artist',
+      artistId: null,
+      album: null,
+      albumId: null,
+      duration: 125
+    }
   ])
 })
 
-test('skips rows without a valid video id, deduplicates, and caps at 20', () => {
-  const rows: unknown[] = [row({ title: 'Missing id', meta: 'Artist • 3:00' })]
-  for (let i = 0; i < 25; i++) {
-    const id = `vid${String(i).padStart(8, '0')}`
-    rows.push(row({ title: `Song ${i}`, meta: `Artist ${i} • Album ${i} • 3:${String(i % 60).padStart(2, '0')}`, videoId: id }))
-  }
-  rows.push(row({ title: 'Duplicate', meta: 'Artist • 3:00', videoId: 'vid00000000' }))
-  const results = parseSearchResponse(responseWith(rows))
-  assert.equal(results.length, 20)
-  assert.equal(results[0].id, 'vid00000000')
-  assert.equal(results[19].title, 'Song 19')
-  assert.equal(results.some((item) => item.title === 'Duplicate' || item.title === 'Missing id'), false)
+test('parses album and artist sections, skipping wrong kinds and duplicates', () => {
+  const body = searchResponse([
+    cardRow({
+      title: 'Divide',
+      subtitle: 'Album • Ed Sheeran • 2017',
+      id: 'MPREb_T5s950Swfdy',
+      pageType: 'MUSIC_PAGE_TYPE_ALBUM'
+    }),
+    cardRow({
+      title: 'Ed Sheeran',
+      subtitle: 'Artist • 221M monthly audience',
+      id: 'UClmXPfaYhXOYsNn_QUyheWQ',
+      pageType: 'MUSIC_PAGE_TYPE_ARTIST'
+    }),
+    cardRow({
+      title: 'Duplicate album',
+      subtitle: 'Album • Ed Sheeran • 2017',
+      id: 'MPREb_T5s950Swfdy',
+      pageType: 'MUSIC_PAGE_TYPE_ALBUM'
+    })
+  ])
+  assert.deepEqual(parseSearchAlbums(body), [
+    { id: 'MPREb_T5s950Swfdy', title: 'Divide', subtitle: 'Album • Ed Sheeran • 2017' }
+  ])
+  assert.deepEqual(parseSearchArtists(body), [
+    {
+      id: 'UClmXPfaYhXOYsNn_QUyheWQ',
+      title: 'Ed Sheeran',
+      subtitle: 'Artist • 221M monthly audience'
+    }
+  ])
 })
 
-test('fetchSearch posts a songs-filtered InnerTube query and parses results', async () => {
-  let seenUrl = ''
-  let seenInit: RequestInit | undefined
+test('fetchSearch requests songs, albums and artists in parallel', async () => {
+  const calls: { url: string; body: Record<string, unknown> }[] = []
   const fakeFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
-    seenUrl = String(url)
-    seenInit = init
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+    calls.push({ url: String(url), body })
+    const params = String(body.params || '')
+    if (params.includes('EgWKAQII')) {
+      return new Response(
+        JSON.stringify(
+          searchResponse([
+            songRow({
+              title: 'Shape of You',
+              artist: 'Ed Sheeran',
+              artistId: 'UClmXPfaYhXOYsNn_QUyheWQ',
+              album: 'Shape of You',
+              albumId: 'MPREb_Y8THSupSgRO',
+              duration: '3:54',
+              videoId: 'xTvyyoF_LZY'
+            })
+          ])
+        ),
+        { status: 200 }
+      )
+    }
+    if (params.includes('EgWKAQIY')) {
+      return new Response(
+        JSON.stringify(
+          searchResponse([
+            cardRow({
+              title: 'Divide',
+              subtitle: 'Album • Ed Sheeran • 2017',
+              id: 'MPREb_T5s950Swfdy',
+              pageType: 'MUSIC_PAGE_TYPE_ALBUM'
+            })
+          ])
+        ),
+        { status: 200 }
+      )
+    }
     return new Response(
       JSON.stringify(
-        responseWith([row({ title: 'Shape of You', meta: 'Ed Sheeran • Shape of You • 3:54', videoId: 'xTvyyoF_LZY' })])
+        searchResponse([
+          cardRow({
+            title: 'Ed Sheeran',
+            subtitle: 'Artist',
+            id: 'UClmXPfaYhXOYsNn_QUyheWQ',
+            pageType: 'MUSIC_PAGE_TYPE_ARTIST'
+          })
+        ])
       ),
-      { status: 200, headers: { 'content-type': 'application/json' } }
+      { status: 200 }
     )
   }) as typeof fetch
+
   const result = await fetchSearch({ query: '  shape of you  ' }, fakeFetch)
   assert.equal(result.error, null)
   assert.equal(result.query, 'shape of you')
-  assert.equal(result.results.length, 1)
-  assert.equal(result.results[0].duration, 234)
-  assert.equal(seenUrl, 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false')
-  assert.equal(seenInit?.method, 'POST')
-  const body = JSON.parse(String(seenInit?.body))
-  assert.equal(body.query, 'shape of you')
-  assert.equal(body.params, 'EgWKAQIIAWoMEA4QChADEAQQCRAF')
-  assert.equal(body.context.client.clientName, 'WEB_REMIX')
+  assert.equal(calls.length, 3)
+  assert.ok(calls.every((call) => call.url.includes('/search?prettyPrint=false')))
+  assert.ok(calls.every((call) => call.body.query === 'shape of you'))
+  assert.equal(result.songs.length, 1)
+  assert.equal(result.songs[0].artistId, 'UClmXPfaYhXOYsNn_QUyheWQ')
+  assert.equal(result.songs[0].albumId, 'MPREb_Y8THSupSgRO')
+  assert.equal(result.albums.length, 1)
+  assert.equal(result.albums[0].title, 'Divide')
+  assert.equal(result.artists.length, 1)
+  assert.equal(result.artists[0].title, 'Ed Sheeran')
 })
 
-test('fetchSearch reports HTTP errors and skips empty queries', async () => {
+test('fetchSearch reports total failure and skips empty queries', async () => {
   const empty = await fetchSearch({ query: '   ' })
-  assert.deepEqual(empty, { query: '', results: [], error: null })
+  assert.deepEqual(empty, { query: '', songs: [], albums: [], artists: [], error: null })
   const failing = (async () => new Response('nope', { status: 503 })) as typeof fetch
   const failed = await fetchSearch({ query: 'test' }, failing)
-  assert.equal(failed.results.length, 0)
-  assert.match(failed.error || '', /HTTP 503/)
+  assert.equal(failed.songs.length, 0)
+  assert.match(failed.error || '', /Could not reach YouTube Music/)
+})
+
+test('parses an album page with header and tracks', () => {
+  const body = {
+    header: {
+      musicResponsiveHeaderRenderer: {
+        title: { runs: [{ text: '÷ (Deluxe)' }] },
+        subtitle: { runs: [{ text: 'Album' }, { text: ' • ' }, { text: '2017' }] },
+        straplineTextOne: {
+          runs: [browseRun('Ed Sheeran', 'UClmXPfaYhXOYsNn_QUyheWQ', 'MUSIC_PAGE_TYPE_ARTIST')]
+        }
+      }
+    },
+    contents: {
+      singleColumnBrowseResultsRenderer: {
+        tabs: [
+          {
+            tabRenderer: {
+              content: {
+                sectionListRenderer: {
+                  contents: [
+                    {
+                      musicShelfRenderer: {
+                        contents: [
+                          {
+                            musicResponsiveListItemRenderer: {
+                              flexColumns: [
+                                {
+                                  musicResponsiveListItemFlexColumnRenderer: {
+                                    text: { runs: [{ text: 'Eraser' }] }
+                                  }
+                                },
+                                { musicResponsiveListItemFlexColumnRenderer: { text: {} } },
+                                {
+                                  musicResponsiveListItemFlexColumnRenderer: {
+                                    text: { runs: [{ text: '71M plays' }] }
+                                  }
+                                }
+                              ],
+                              fixedColumns: [
+                                {
+                                  musicResponsiveListItemFixedColumnRenderer: {
+                                    text: { runs: [{ text: '3:48' }] }
+                                  }
+                                }
+                              ],
+                              playlistItemData: { videoId: 'OjGrcJ4lZCc' }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+  const album = parseAlbumBrowse(body, 'MPREb_T5s950Swfdy')
+  assert.equal(album.title, '÷ (Deluxe)')
+  assert.equal(album.subtitle, 'Album • 2017')
+  assert.equal(album.artist, 'Ed Sheeran')
+  assert.equal(album.artistId, 'UClmXPfaYhXOYsNn_QUyheWQ')
+  assert.deepEqual(album.tracks, [
+    {
+      id: 'OjGrcJ4lZCc',
+      title: 'Eraser',
+      artist: 'Ed Sheeran',
+      artistId: 'UClmXPfaYhXOYsNn_QUyheWQ',
+      album: '÷ (Deluxe)',
+      albumId: 'MPREb_T5s950Swfdy',
+      duration: 228
+    }
+  ])
+})
+
+test('parses an artist page top songs with album links', () => {
+  const body = {
+    header: { musicImmersiveHeaderRenderer: { title: { runs: [{ text: 'Ed Sheeran' }] } } },
+    contents: {
+      musicShelfRenderer: {
+        contents: [
+          {
+            musicResponsiveListItemRenderer: {
+              flexColumns: [
+                {
+                  musicResponsiveListItemFlexColumnRenderer: {
+                    text: { runs: [{ text: 'Shape of You' }] }
+                  }
+                },
+                {
+                  musicResponsiveListItemFlexColumnRenderer: {
+                    text: {
+                      runs: [
+                        browseRun(
+                          'Ed Sheeran',
+                          'UClmXPfaYhXOYsNn_QUyheWQ',
+                          'MUSIC_PAGE_TYPE_ARTIST'
+                        )
+                      ]
+                    }
+                  }
+                },
+                {
+                  musicResponsiveListItemFlexColumnRenderer: {
+                    text: { runs: [{ text: '9.6B plays' }] }
+                  }
+                },
+                {
+                  musicResponsiveListItemFlexColumnRenderer: {
+                    text: {
+                      runs: [
+                        browseRun(
+                          'Shape of You',
+                          'MPREb_Y8THSupSgRO',
+                          'MUSIC_PAGE_TYPE_ALBUM'
+                        )
+                      ]
+                    }
+                  }
+                }
+              ],
+              playlistItemData: { videoId: 'xTvyyoF_LZY' }
+            }
+          }
+        ]
+      }
+    }
+  }
+  const artist = parseArtistBrowse(body, 'UClmXPfaYhXOYsNn_QUyheWQ')
+  assert.equal(artist.title, 'Ed Sheeran')
+  assert.equal(artist.kind, 'artist')
+  assert.equal(artist.tracks.length, 1)
+  assert.equal(artist.tracks[0].artistId, 'UClmXPfaYhXOYsNn_QUyheWQ')
+  assert.equal(artist.tracks[0].albumId, 'MPREb_Y8THSupSgRO')
+})
+
+test('fetchBrowse posts a browseId and reports errors', async () => {
+  let seenUrl = ''
+  let seenBody: Record<string, unknown> = {}
+  const fakeFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    seenUrl = String(url)
+    seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return new Response(
+      JSON.stringify({ header: { musicImmersiveHeaderRenderer: { title: { runs: [{ text: 'Artist' }] } } }, contents: {} }),
+      { status: 200 }
+    )
+  }) as typeof fetch
+  const result = await fetchBrowse({ kind: 'artist', id: 'UC123' }, fakeFetch)
+  assert.equal(result.error, null)
+  assert.equal(seenUrl, 'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false')
+  assert.equal(seenBody.browseId, 'UC123')
+  const failing = (async () => new Response('no', { status: 500 })) as typeof fetch
+  const failed = await fetchBrowse({ kind: 'album', id: 'MPREb_x' }, failing)
+  assert.match(failed.error || '', /Could not load this album/)
 })

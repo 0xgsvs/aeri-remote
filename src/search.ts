@@ -1,30 +1,93 @@
-// YouTube Music search through its public InnerTube web endpoint (no account/sign-in needed).
-import type { AeriSearch, AeriSearchInput, AeriSearchTrack } from './protocol'
+// YouTube Music search and album/artist pages through its public InnerTube web endpoint
+// (no account/sign-in needed).
+import type {
+  AeriBrowse,
+  AeriBrowseInput,
+  AeriBrowseKind,
+  AeriSearch,
+  AeriSearchCard,
+  AeriSearchInput,
+  AeriSearchTrack
+} from './protocol'
 
-const YTM_SEARCH_URL = 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false'
+const YTM_BASE = 'https://music.youtube.com/youtubei/v1'
 const YTM_CLIENT_VERSION = '1.20250101.00.00'
-// YouTube Music's "Songs" filter token.
-const YTM_SONGS_PARAMS = 'EgWKAQIIAWoMEA4QChADEAQQCRAF'
 const REQUEST_TIMEOUT_MS = 8000
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 const CLOCK = /^\d{1,3}(?::\d{2}){1,2}$/
 
-function runsText(text: unknown): string {
-  if (!text || typeof text !== 'object') return ''
-  const value = text as { runs?: unknown; simpleText?: unknown }
+// YouTube Music's search filters, matching the chips on music.youtube.com.
+const SEARCH_FILTERS = {
+  songs: 'EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D',
+  albums: 'EgWKAQIYAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D',
+  artists: 'EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D'
+} as const
+
+type TextRun = {
+  text: string
+  browseId: string | null
+  pageType: string | null
+}
+
+type JsonRecord = Record<string, unknown>
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : null
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+function runsOf(text: unknown): TextRun[] {
+  const value = asRecord(text)
+  if (!value) return []
   if (Array.isArray(value.runs)) {
     return value.runs
-      .map((run) =>
-        run && typeof run === 'object' && typeof (run as { text?: unknown }).text === 'string'
-          ? (run as { text: string }).text
-          : ''
-      )
-      .join('')
-      .trim()
+      .map((raw) => {
+        const run = asRecord(raw)
+        if (!run) return null
+        const endpoint = asRecord(run.navigationEndpoint)
+        const browse = asRecord(endpoint?.browseEndpoint)
+        const configs = asRecord(browse?.browseEndpointContextSupportedConfigs)
+        const musicConfig = asRecord(configs?.browseEndpointContextMusicConfig)
+        return {
+          text: typeof run.text === 'string' ? run.text : '',
+          browseId: typeof browse?.browseId === 'string' ? browse.browseId : null,
+          pageType: typeof musicConfig?.pageType === 'string' ? musicConfig.pageType : null
+        }
+      })
+      .filter((run): run is TextRun => run !== null)
   }
-  return typeof value.simpleText === 'string' ? value.simpleText.trim() : ''
+  if (typeof value.simpleText === 'string') {
+    return [{ text: value.simpleText, browseId: null, pageType: null }]
+  }
+  return []
+}
+
+function runsText(text: unknown): string {
+  return runsOf(text)
+    .map((run) => run.text)
+    .join('')
+    .trim()
+}
+
+function flexColumns(row: JsonRecord): TextRun[][] {
+  return asArray(row.flexColumns).map((column) => {
+    const renderer = asRecord(asRecord(column)?.musicResponsiveListItemFlexColumnRenderer)
+    return runsOf(renderer?.text)
+  })
+}
+
+function fixedColumnTexts(row: JsonRecord): string[] {
+  return asArray(row.fixedColumns)
+    .map((column) => {
+      const renderer = asRecord(asRecord(column)?.musicResponsiveListItemFixedColumnRenderer)
+      return runsText(renderer?.text)
+    })
+    .filter(Boolean)
 }
 
 function findVideoId(node: unknown): string | null {
@@ -36,7 +99,7 @@ function findVideoId(node: unknown): string | null {
     }
     return null
   }
-  const record = node as Record<string, unknown>
+  const record = node as JsonRecord
   if (typeof record.videoId === 'string' && VIDEO_ID.test(record.videoId)) return record.videoId
   for (const value of Object.values(record)) {
     const found = findVideoId(value)
@@ -46,42 +109,67 @@ function findVideoId(node: unknown): string | null {
 }
 
 function parseClock(text: string): number | null {
-  const parts = text.split(':').map((part) => Number(part))
+  const trimmed = text.trim()
+  if (!CLOCK.test(trimmed)) return null
+  const parts = trimmed.split(':').map((part) => Number(part))
   if (parts.length < 2 || parts.some((part) => !Number.isFinite(part))) return null
   return parts.reduce((total, part) => total * 60 + part, 0)
 }
 
-function collectRows(node: unknown, out: Record<string, unknown>[]): void {
+function collectRenderers(node: unknown, key: string, out: JsonRecord[]): void {
   if (!node || typeof node !== 'object') return
   if (Array.isArray(node)) {
-    for (const item of node) collectRows(item, out)
+    for (const item of node) collectRenderers(item, key, out)
     return
   }
-  const record = node as Record<string, unknown>
-  const row = record.musicResponsiveListItemRenderer
-  if (row && typeof row === 'object' && !Array.isArray(row)) {
-    out.push(row as Record<string, unknown>)
+  const record = node as JsonRecord
+  const renderer = record[key]
+  if (renderer && typeof renderer === 'object' && !Array.isArray(renderer)) {
+    out.push(renderer as JsonRecord)
   }
-  for (const value of Object.values(record)) collectRows(value, out)
+  for (const value of Object.values(record)) collectRenderers(value, key, out)
 }
 
-function parseRow(row: Record<string, unknown>): AeriSearchTrack | null {
-  const columns = row.flexColumns
-  if (!Array.isArray(columns) || columns.length === 0) return null
-  const texts: string[] = []
-  for (const column of columns) {
-    if (!column || typeof column !== 'object') continue
-    const renderer = (column as Record<string, unknown>).musicResponsiveListItemFlexColumnRenderer
-    if (!renderer || typeof renderer !== 'object') continue
-    const text = runsText((renderer as Record<string, unknown>).text)
-    if (text) texts.push(text)
+function firstRenderer(node: unknown, key: string): JsonRecord | null {
+  const out: JsonRecord[] = []
+  collectRenderers(node, key, out)
+  return out[0] || null
+}
+
+function searchRows(body: unknown): JsonRecord[] {
+  const rows: JsonRecord[] = []
+  collectRenderers(body, 'musicResponsiveListItemRenderer', rows)
+  return rows
+}
+
+function browseEndpointOf(node: unknown): { id: string; pageType: string | null } | null {
+  const record = asRecord(node)
+  const endpoint = asRecord(record?.browseEndpoint)
+  if (!endpoint) return null
+  const id = typeof endpoint.browseId === 'string' ? endpoint.browseId : ''
+  if (!id) return null
+  const configs = asRecord(endpoint.browseEndpointContextSupportedConfigs)
+  const musicConfig = asRecord(configs?.browseEndpointContextMusicConfig)
+  return {
+    id,
+    pageType: typeof musicConfig?.pageType === 'string' ? musicConfig.pageType : null
   }
-  const title = texts[0] || ''
+}
+
+function runBrowse(run: TextRun | undefined): string | null {
+  return run && run.browseId ? run.browseId : null
+}
+
+function parseSongRow(row: JsonRecord): AeriSearchTrack | null {
+  const columns = flexColumns(row)
+  if (columns.length === 0) return null
+  const title = runsText({ runs: columns[0] })
   if (!title) return null
   const id = findVideoId(row)
   if (!id) return null
 
-  const meta = texts[1] || ''
+  const metaRuns = columns[1] || []
+  const meta = runsText({ runs: metaRuns })
   const parts = meta
     .split(/\s*•\s*/)
     .map((part) => part.trim())
@@ -92,17 +180,27 @@ function parseRow(row: Record<string, unknown>): AeriSearchTrack | null {
   }
   const artist = parts[0] || 'Unknown artist'
   const album = parts.length > 1 ? parts.slice(1).join(' • ') : null
-  return { id, title, artist, album, duration }
+
+  let artistId: string | null = null
+  let albumId: string | null = null
+  for (const run of metaRuns) {
+    if (!run.browseId) continue
+    if (!artistId && run.pageType === 'MUSIC_PAGE_TYPE_ARTIST') artistId = run.browseId
+    if (
+      !albumId &&
+      (run.pageType === 'MUSIC_PAGE_TYPE_ALBUM' || run.pageType === 'MUSIC_PAGE_TYPE_AUDIOBOOK')
+    ) {
+      albumId = run.browseId
+    }
+  }
+  return { id, title, artist, artistId, album, albumId, duration }
 }
 
-/** Extract song rows from a YouTube Music `search` InnerTube response. */
-export function parseSearchResponse(body: unknown): AeriSearchTrack[] {
-  const rows: Record<string, unknown>[] = []
-  collectRows(body, rows)
+function parseSongRows(body: unknown): AeriSearchTrack[] {
   const seen = new Set<string>()
   const out: AeriSearchTrack[] = []
-  for (const row of rows) {
-    const track = parseRow(row)
+  for (const row of searchRows(body)) {
+    const track = parseSongRow(row)
     if (!track || seen.has(track.id)) continue
     seen.add(track.id)
     out.push(track)
@@ -111,16 +209,60 @@ export function parseSearchResponse(body: unknown): AeriSearchTrack[] {
   return out
 }
 
-export async function fetchSearch(
-  rawInput: AeriSearchInput,
-  fetchImpl: typeof fetch = fetch
-): Promise<AeriSearch> {
-  const query = typeof rawInput?.query === 'string' ? rawInput.query.trim() : ''
-  if (!query) return { query: '', results: [], error: null }
+function parseCardRows(body: unknown, kinds: string[]): AeriSearchCard[] {
+  const seen = new Set<string>()
+  const out: AeriSearchCard[] = []
+  for (const row of searchRows(body)) {
+    const target = browseEndpointOf(row.navigationEndpoint)
+    if (!target || (target.pageType && !kinds.includes(target.pageType))) continue
+    const columns = flexColumns(row)
+    if (columns.length === 0) continue
+    const title = runsText({ runs: columns[0] })
+    if (!title) continue
+    const subtitle = runsText({ runs: columns[1] || [] })
+    if (seen.has(target.id)) continue
+    seen.add(target.id)
+    out.push({ id: target.id, title, subtitle })
+    if (out.length >= 10) break
+  }
+  return out
+}
+
+export function parseSearchSongs(body: unknown): AeriSearchTrack[] {
+  return parseSongRows(body)
+}
+
+export function parseSearchAlbums(body: unknown): AeriSearchCard[] {
+  return parseCardRows(body, ['MUSIC_PAGE_TYPE_ALBUM', 'MUSIC_PAGE_TYPE_AUDIOBOOK'])
+}
+
+export function parseSearchArtists(body: unknown): AeriSearchCard[] {
+  return parseCardRows(body, ['MUSIC_PAGE_TYPE_ARTIST'])
+}
+
+function contextPayload(extra: Record<string, unknown>): Record<string, unknown> {
+  return {
+    context: {
+      client: {
+        clientName: 'WEB_REMIX',
+        clientVersion: YTM_CLIENT_VERSION,
+        hl: 'en',
+        gl: 'US'
+      }
+    },
+    ...extra
+  }
+}
+
+async function postInnerTube(
+  path: string,
+  payload: Record<string, unknown>,
+  fetchImpl: typeof fetch
+): Promise<unknown> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
   try {
-    const response = await fetchImpl(YTM_SEARCH_URL, {
+    const response = await fetchImpl(`${YTM_BASE}/${path}?prettyPrint=false`, {
       method: 'POST',
       signal: controller.signal,
       headers: {
@@ -129,35 +271,180 @@ export async function fetchSearch(
         Origin: 'https://music.youtube.com',
         'User-Agent': BROWSER_USER_AGENT
       },
-      body: JSON.stringify({
-        context: {
-          client: {
-            clientName: 'WEB_REMIX',
-            clientVersion: YTM_CLIENT_VERSION,
-            hl: 'en',
-            gl: 'US'
-          }
-        },
-        query,
-        params: YTM_SONGS_PARAMS
-      })
+      body: JSON.stringify(payload)
     })
-    if (!response.ok) {
-      return {
-        query,
-        results: [],
-        error: `YouTube Music search failed (HTTP ${response.status}).`
-      }
-    }
-    const body = (await response.json()) as unknown
-    return { query, results: parseSearchResponse(body), error: null }
-  } catch {
-    return {
-      query,
-      results: [],
-      error: 'Could not reach YouTube Music search. Check your connection and try again.'
-    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return (await response.json()) as unknown
   } finally {
     clearTimeout(timer)
+  }
+}
+
+async function searchFiltered(
+  query: string,
+  filter: string,
+  fetchImpl: typeof fetch
+): Promise<unknown> {
+  return postInnerTube('search', contextPayload({ query, params: filter }), fetchImpl)
+}
+
+export async function fetchSearch(
+  rawInput: AeriSearchInput,
+  fetchImpl: typeof fetch = fetch
+): Promise<AeriSearch> {
+  const query = typeof rawInput?.query === 'string' ? rawInput.query.trim() : ''
+  if (!query) return { query: '', songs: [], albums: [], artists: [], error: null }
+  const [songsBody, albumsBody, artistsBody] = await Promise.all([
+    searchFiltered(query, SEARCH_FILTERS.songs, fetchImpl).catch(() => null),
+    searchFiltered(query, SEARCH_FILTERS.albums, fetchImpl).catch(() => null),
+    searchFiltered(query, SEARCH_FILTERS.artists, fetchImpl).catch(() => null)
+  ])
+  if (songsBody === null && albumsBody === null && artistsBody === null) {
+    return {
+      query,
+      songs: [],
+      albums: [],
+      artists: [],
+      error: 'Could not reach YouTube Music search. Check your connection and try again.'
+    }
+  }
+  return {
+    query,
+    songs: songsBody ? parseSearchSongs(songsBody) : [],
+    albums: albumsBody ? parseSearchAlbums(albumsBody) : [],
+    artists: artistsBody ? parseSearchArtists(artistsBody) : [],
+    error: null
+  }
+}
+
+function parseAlbumPage(body: unknown, id: string): AeriBrowse {
+  const header = firstRenderer(body, 'musicResponsiveHeaderRenderer')
+  const title = runsText(header?.title)
+  const subtitle = runsText(header?.subtitle) || null
+  const straplineRuns = runsOf(header?.straplineTextOne)
+  const artist = straplineRuns
+    .map((run) => run.text)
+    .join('')
+    .trim() || null
+  const artistId = runBrowse(straplineRuns.find((run) => run.browseId && run.pageType === 'MUSIC_PAGE_TYPE_ARTIST')) || null
+
+  const shelf = firstRenderer(body, 'musicShelfRenderer')
+  const seen = new Set<string>()
+  const tracks: AeriSearchTrack[] = []
+  for (const raw of asArray(shelf?.contents)) {
+    const row = asRecord(asRecord(raw)?.musicResponsiveListItemRenderer)
+    if (!row) continue
+    const columns = flexColumns(row)
+    const name = runsText({ runs: columns[0] || [] })
+    if (!name) continue
+    const videoId = findVideoId(row)
+    if (!videoId || seen.has(videoId)) continue
+    seen.add(videoId)
+    const duration = fixedColumnTexts(row).map(parseClock).find((value) => value !== null) ?? null
+    tracks.push({
+      id: videoId,
+      title: name,
+      artist: artist || 'Unknown artist',
+      artistId,
+      album: title || null,
+      albumId: id,
+      duration
+    })
+  }
+  return { kind: 'album', id, title: title || 'Album', subtitle, artist, artistId, tracks, error: null }
+}
+
+function parseArtistPage(body: unknown, id: string): AeriBrowse {
+  const header =
+    firstRenderer(body, 'musicImmersiveHeaderRenderer') ||
+    firstRenderer(body, 'musicResponsiveHeaderRenderer')
+  const title = runsText(header?.title) || 'Artist'
+  const shelf = firstRenderer(body, 'musicShelfRenderer')
+  const seen = new Set<string>()
+  const tracks: AeriSearchTrack[] = []
+  for (const raw of asArray(shelf?.contents)) {
+    const row = asRecord(asRecord(raw)?.musicResponsiveListItemRenderer)
+    if (!row) continue
+    const columns = flexColumns(row)
+    const name = runsText({ runs: columns[0] || [] })
+    if (!name) continue
+    const videoId = findVideoId(row)
+    if (!videoId || seen.has(videoId)) continue
+    seen.add(videoId)
+    const artistRuns = columns[1] || []
+    const artist = runsText({ runs: artistRuns }) || title
+    const artistId =
+      runBrowse(artistRuns.find((run) => run.browseId && run.pageType === 'MUSIC_PAGE_TYPE_ARTIST')) ||
+      id
+    const albumRuns = columns[3] || []
+    const album = runsText({ runs: albumRuns }) || null
+    const albumId =
+      runBrowse(
+        albumRuns.find(
+          (run) =>
+            run.browseId &&
+            (run.pageType === 'MUSIC_PAGE_TYPE_ALBUM' || run.pageType === 'MUSIC_PAGE_TYPE_AUDIOBOOK')
+        )
+      ) || null
+    const duration =
+      fixedColumnTexts(row)
+        .map(parseClock)
+        .find((value) => value !== null) ??
+      columns
+        .flat()
+        .map((run) => parseClock(run.text))
+        .find((value) => value !== null) ??
+      null
+    tracks.push({ id: videoId, title: name, artist, artistId, album, albumId, duration })
+  }
+  return {
+    kind: 'artist',
+    id,
+    title,
+    subtitle: 'Artist',
+    artist: title,
+    artistId: id,
+    tracks,
+    error: null
+  }
+}
+
+function emptyBrowse(kind: AeriBrowseKind, id: string, error: string): AeriBrowse {
+  return {
+    kind,
+    id,
+    title: kind === 'artist' ? 'Artist' : 'Album',
+    subtitle: null,
+    artist: null,
+    artistId: null,
+    tracks: [],
+    error
+  }
+}
+
+export function parseAlbumBrowse(body: unknown, id: string): AeriBrowse {
+  return parseAlbumPage(body, id)
+}
+
+export function parseArtistBrowse(body: unknown, id: string): AeriBrowse {
+  return parseArtistPage(body, id)
+}
+
+export async function fetchBrowse(
+  rawInput: AeriBrowseInput,
+  fetchImpl: typeof fetch = fetch
+): Promise<AeriBrowse> {
+  const kind: AeriBrowseKind = rawInput?.kind === 'artist' ? 'artist' : 'album'
+  const id = typeof rawInput?.id === 'string' ? rawInput.id.trim() : ''
+  if (!id) return emptyBrowse(kind, id, 'Missing album or artist id.')
+  try {
+    const body = await postInnerTube('browse', contextPayload({ browseId: id }), fetchImpl)
+    return kind === 'artist' ? parseArtistPage(body, id) : parseAlbumPage(body, id)
+  } catch {
+    return emptyBrowse(
+      kind,
+      id,
+      `Could not load this ${kind} from YouTube Music. Check your connection and try again.`
+    )
   }
 }

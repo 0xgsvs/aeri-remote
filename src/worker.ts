@@ -10,6 +10,8 @@ import {
   type AeriClient
 } from './aeri'
 import type {
+  AeriBrowse,
+  AeriBrowseInput,
   AeriCommand,
   AeriConnection,
   AeriCover,
@@ -21,7 +23,7 @@ import type {
   AeriViewState
 } from './protocol'
 import { fetchLyrics } from './lyrics'
-import { fetchSearch } from './search'
+import { fetchBrowse, fetchSearch } from './search'
 
 const MAX_STATUS_TEXT = 64
 const MAX_TOOLTIP = 256
@@ -29,6 +31,7 @@ const MAX_COVER_BYTES = 160 * 1024
 const MAX_COVER_CACHE = 24
 const MAX_LYRICS_CACHE = 16
 const MAX_SEARCH_CACHE = 16
+const MAX_BROWSE_CACHE = 16
 
 let client: AeriClient | null = null
 let view: AeriViewState = { connection: 'connecting', error: null, snapshot: null }
@@ -40,6 +43,8 @@ const lyricsCache = new Map<string, AeriLyrics>()
 const lyricsInFlight = new Map<string, Promise<AeriLyrics>>()
 const searchCache = new Map<string, AeriSearch>()
 const searchInFlight = new Map<string, Promise<AeriSearch>>()
+const browseCache = new Map<string, AeriBrowse>()
+const browseInFlight = new Map<string, Promise<AeriBrowse>>()
 let lastStatusSig = ''
 
 function env(): Record<string, string | undefined> {
@@ -250,7 +255,7 @@ function searchQueryKey(input: AeriSearchInput): string {
 
 async function getSearch(input: AeriSearchInput): Promise<AeriSearch> {
   const query = typeof input?.query === 'string' ? input.query.trim() : ''
-  if (!query) return { query: '', results: [], error: null }
+  if (!query) return { query: '', songs: [], albums: [], artists: [], error: null }
   const key = searchQueryKey(input)
   const cached = searchCache.get(key)
   if (cached) {
@@ -276,6 +281,52 @@ async function getSearch(input: AeriSearchInput): Promise<AeriSearch> {
   return job
 }
 
+function browseKey(input: AeriBrowseInput): string {
+  const kind = input?.kind === 'artist' ? 'artist' : 'album'
+  const id = typeof input?.id === 'string' ? input.id.trim() : ''
+  return `${kind}:${id}`
+}
+
+async function getBrowse(input: AeriBrowseInput): Promise<AeriBrowse> {
+  const kind = input?.kind === 'artist' ? 'artist' : 'album'
+  const id = typeof input?.id === 'string' ? input.id.trim() : ''
+  if (!id) {
+    return {
+      kind,
+      id: '',
+      title: kind === 'artist' ? 'Artist' : 'Album',
+      subtitle: null,
+      artist: null,
+      artistId: null,
+      tracks: [],
+      error: 'Missing album or artist id.'
+    }
+  }
+  const key = browseKey(input)
+  const cached = browseCache.get(key)
+  if (cached) {
+    browseCache.delete(key)
+    browseCache.set(key, cached)
+    return cached
+  }
+  const pending = browseInFlight.get(key)
+  if (pending) return pending
+  const job = fetchBrowse({ kind, id })
+    .then((result) => {
+      if (browseCache.size >= MAX_BROWSE_CACHE) {
+        const oldest = browseCache.keys().next().value
+        if (oldest !== undefined) browseCache.delete(oldest)
+      }
+      browseCache.set(key, result)
+      return result
+    })
+    .finally(() => {
+      browseInFlight.delete(key)
+    })
+  browseInFlight.set(key, job)
+  return job
+}
+
 function commandOrMessage(command: AeriCommand): string | undefined {
   if (sendCommand(command)) return undefined
   return 'Aeri remote control is not connected. Open Aeri → Settings → Connections → Stream Deck.'
@@ -291,6 +342,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   lyricsInFlight.clear()
   searchCache.clear()
   searchInFlight.clear()
+  browseCache.clear()
+  browseInFlight.clear()
   lastStatusSig = ''
   client = null
 
@@ -298,6 +351,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('aeri.cover', () => cover)
   orca.panels.handle('aeri.lyrics', (input) => getLyrics(input))
   orca.panels.handle('aeri.search', (input) => getSearch(input))
+  orca.panels.handle('aeri.browse', (input) => getBrowse(input))
   orca.panels.handle('aeri.command', (command) => {
     if (!isAeriCommand(command)) return { sent: false }
     return { sent: sendCommand(command) }
@@ -360,4 +414,5 @@ export function deactivate(): void {
   client = null
   lyricsInFlight.clear()
   searchInFlight.clear()
+  browseInFlight.clear()
 }

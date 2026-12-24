@@ -578,7 +578,8 @@ input[type="range"]:focus-visible {
   outline-offset: -2px;
 }
 
-.search-detail {
+.search-detail,
+.search-browse {
   display: none;
   flex: 1 1 auto;
   flex-direction: column;
@@ -589,8 +590,68 @@ input[type="range"]:focus-visible {
   padding-right: 2px;
 }
 
-.search-section.detail .search-detail {
+.search-section.detail .search-detail,
+.search-section.detail .search-browse {
   display: flex;
+}
+
+.search-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-group + .search-group {
+  margin-top: 8px;
+}
+
+.search-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 0;
+}
+
+.search-group-title {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--orca-foreground, #e5e5e5);
+}
+
+.btn.search-more {
+  min-height: 22px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+}
+
+.search-title.browse-title {
+  gap: 8px;
+  padding: 6px 6px 6px 4px;
+}
+
+.inline-link {
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--orca-foreground, #e5e5e5);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--orca-muted-foreground, rgba(255, 255, 255, 0.45));
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.inline-link:hover {
+  color: var(--orca-primary, #fff);
+}
+
+.inline-link:focus-visible {
+  outline: 2px solid var(--orca-ring, #6b9cff);
+  outline-offset: 2px;
 }
 
 .search-detail-head {
