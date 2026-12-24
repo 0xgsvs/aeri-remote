@@ -62,10 +62,6 @@ body {
   display: none;
 }
 
-.panel.detail {
-  gap: 8px;
-}
-
 .head {
   display: flex;
   align-items: center;
@@ -85,17 +81,6 @@ body {
   align-items: center;
   gap: 4px;
   min-width: 0;
-}
-
-.btn.back {
-  display: none;
-  width: 28px;
-  min-height: 28px;
-  padding: 0;
-}
-
-.panel.detail .btn.back {
-  display: inline-flex;
 }
 
 .badge {
@@ -133,103 +118,6 @@ body {
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-
-.now:hover {
-  background: var(--orca-accent, rgba(255, 255, 255, 0.08));
-}
-
-.now:hover .title {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.now:focus-visible {
-  outline: 2px solid var(--orca-ring, #6b9cff);
-  outline-offset: 2px;
-}
-
-.panel.detail .now {
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-color: var(--orca-border, rgba(255, 255, 255, 0.14));
-  background: var(--orca-card, rgba(255, 255, 255, 0.04));
-  cursor: default;
-}
-
-.panel.detail .now:hover {
-  background: var(--orca-card, rgba(255, 255, 255, 0.04));
-}
-
-.panel.detail .now:hover .title {
-  text-decoration: none;
-}
-
-.panel.detail .cover {
-  width: clamp(100px, 22vh, 170px);
-  height: clamp(100px, 22vh, 170px);
-  border-radius: 12px;
-}
-
-.panel.detail .meta {
-  align-items: center;
-  width: 100%;
-  flex: none;
-  gap: 3px;
-}
-
-.panel.detail .title {
-  font-size: 18px;
-  line-height: 1.25;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-}
-
-.panel.detail .artist {
-  font-size: 13px;
-}
-
-.panel.detail .album {
-  font-size: 11.5px;
-}
-
-@media (min-width: 400px) {
-  .panel.detail .now {
-    flex-direction: row;
-    align-items: center;
-    text-align: left;
-    gap: 14px;
-    padding: 12px;
-  }
-
-  .panel.detail .cover {
-    width: clamp(104px, 19vh, 144px);
-    height: clamp(104px, 19vh, 144px);
-  }
-
-  .panel.detail .meta {
-    align-items: flex-start;
-    flex: 1;
-    width: auto;
-    min-width: 0;
-    gap: 4px;
-  }
-
-  .panel.detail .title,
-  .panel.detail .artist,
-  .panel.detail .album {
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-  }
 }
 
 .cover {
@@ -478,11 +366,11 @@ input[type="range"]:focus-visible {
   height: 12px;
 }
 
-.panel.detail .queue-section {
+.panel.lyrics-open .queue-section {
   display: none;
 }
 
-.panel.detail .lyrics-section {
+.panel.lyrics-open .lyrics-section {
   display: flex;
 }
 

@@ -19,12 +19,13 @@ running on the same computer even when your Orca workspaces live in WSL.
   play/pause, previous/next, seek slider, volume slider, shuffle/repeat, like/dislike, and the
   Up next queue (click a row to jump to it, reorder with up/down, or remove it). Up next lists
   every queued song Aeri's remote snapshot carries (up to 50).
-- **Expanded now-playing view:** click the current song (cover/title) to open the expanded view:
-  large cover with title/artist/album next to it on wider panels (or centered below on narrow
-  panels), and lyrics in place of Up next. The now-playing card and
-  playback controls stay fixed while the Up next queue or lyrics scroll independently. Click the
-  song or Back (or press the header back button) to return to Up next. The choice is remembered in
-  the panel's localStorage, so a remounted panel returns to the same view.
+- **Lyrics:** click the **Lyrics** button beside Dislike to replace Up next with the current track's
+  lyrics; click it again to return to Up next. Lyrics are fetched lazily only when this view is
+  open, from [LRCLIB](https://lrclib.net) (synced LRC lines highlight and scroll with playback;
+  click a line to seek; plain lyrics shown when no synced version exists). The now-playing card
+  and controls stay visible while lyrics scroll. If you manually scroll away from the active line,
+  auto-follow pauses and a **Sync lyrics** button appears to jump back to the current line and
+  resume following.
 - **Song search:** the search bar is always available under the controls; type to search YouTube
   Music for songs, albums and artists, and use the clear **×** to return to Up next / lyrics.
   Results are grouped into **Albums**, **Songs** and **Artists** sections (click a section heading
@@ -35,11 +36,6 @@ running on the same computer even when your Orca workspaces live in WSL.
   singles/EPs with **Show all** buttons and a **Show all** button for all songs, and album pages
   list their tracks. Press Esc to step back. Search uses YouTube Music's public catalog, so it
   does not need your Aeri account; playback and queueing still go through Aeri.
-- **Lyrics:** fetched lazily only when the expanded view is open, from [LRCLIB](https://lrclib.net)
-  (synced LRC lines highlight and scroll with playback; click a line to seek; plain lyrics shown
-  when no synced version exists). The cover and controls stay visible while lyrics scroll. If you
-  manually scroll away from the active line, auto-follow pauses and a **Sync lyrics** button
-  appears to jump back to the current line and resume following.
 - **Status bar item:** `♪ Song` / `‖ Song`, click to play or pause; shows `aeri off` with a setup
   tooltip when Aeri is not reachable.
 - **Commands and shortcuts** (all remappable in Orca Settings → Shortcuts / `~/.orca/keybindings.json`):

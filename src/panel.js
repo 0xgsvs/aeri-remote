@@ -1,6 +1,6 @@
-// Aeri Remote HTML panel: now playing, cover art, transport/seek/volume, toggles, Up next and
-// an expanded detail view with synced lyrics. The DOM is built once and updated in place so
-// one-second position pushes never replace the cover image or reset scroll positions.
+// Aeri Remote HTML panel: now playing, cover art, transport/seek/volume, toggles, Up next,
+// lyrics and song search. The DOM is built once and updated in place so one-second position
+// pushes never replace the cover image or reset scroll positions.
 
 const app = document.getElementById('app')
 const bridge = globalThis.orca?.plugin
@@ -23,15 +23,15 @@ const ICON = {
   artist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>'
 }
 
-const DETAIL_KEY = 'aeri.detail'
+const LYRICS_KEY = 'aeri.lyrics'
 let state = { connection: 'connecting', error: null, snapshot: null }
 let cover = { id: null, url: null, dataUrl: null }
 let coverVersion = 0
 let failedCoverKey = ''
 let actionError = null
-let detail = (() => {
+let lyricsOpen = (() => {
   try {
-    return localStorage.getItem(DETAIL_KEY) === '1'
+    return localStorage.getItem(LYRICS_KEY) === '1'
   } catch {
     return false
   }
@@ -163,23 +163,22 @@ function updateOffline() {
 
 function buildConnectedSkeleton() {
   app.innerHTML = `
-    <div class="panel${detail ? ' detail' : ''}${searchOpen ? ' searching' : ''}" id="panel">
+    <div class="panel${lyricsOpen ? ' lyrics-open' : ''}${searchOpen ? ' searching' : ''}" id="panel">
       <div class="head">
         <div class="head-left">
-          <button class="btn icon back" id="back-btn" type="button" data-act="toggle-detail" aria-label="Back" title="Back to Up next">${ICON.back}</button>
           <h1>Aeri</h1>
         </div>
         <span class="badge" id="badge"></span>
       </div>
 
-      <button class="now" id="now" type="button" data-act="toggle-detail" aria-expanded="${detail}" title="Show song details and lyrics">
+      <div class="now" id="now">
         <span class="cover" id="cover"></span>
         <span class="meta">
           <span class="title" id="title"></span>
           <span class="artist" id="artist"></span>
           <span class="album" id="album"></span>
         </span>
-      </button>
+      </div>
 
       <div class="transport">
         <button class="btn icon" type="button" data-act="prev" aria-label="Previous track" title="Previous track">${ICON.prev}</button>
@@ -204,6 +203,7 @@ function buildConnectedSkeleton() {
         <button class="btn toggle" type="button" data-act="repeat" id="act-repeat" title="Cycle repeat">Repeat: off</button>
         <button class="btn toggle" type="button" data-act="like" id="act-like" aria-pressed="false" title="Like / unlike">Like</button>
         <button class="btn toggle" type="button" data-act="dislike" id="act-dislike" aria-pressed="false" title="Dislike / undo dislike">Dislike</button>
+        <button class="btn toggle" type="button" data-act="toggle-lyrics" id="act-lyrics" aria-pressed="false" title="Show lyrics">Lyrics</button>
       </div>
 
       <div id="action-error"></div>
@@ -405,15 +405,10 @@ function updateConnected() {
   const snapshot = state.snapshot
   const panel = $('panel')
   if (panel) {
-    panel.classList.toggle('detail', detail)
+    panel.classList.toggle('lyrics-open', lyricsOpen)
     panel.classList.toggle('searching', searchOpen)
   }
   checkPendingPlay(snapshot)
-  const now = $('now')
-  if (now) {
-    now.setAttribute('aria-expanded', String(detail))
-    now.title = detail ? 'Back to Up next' : 'Show song details and lyrics'
-  }
 
   const badgeText = snapshot.playing ? 'Playing' : 'Paused'
   const badgeClass = `badge${snapshot.playing ? ' playing' : ''}`
@@ -461,10 +456,11 @@ function updateConnected() {
   updateToggleButton('act-repeat', Boolean(snapshot.repeat && snapshot.repeat !== 'off'), repeatLabel(snapshot.repeat), 'Cycle repeat')
   updateToggleButton('act-like', snapshot.liked === true, snapshot.liked ? 'Liked' : 'Like', 'Like / unlike')
   updateToggleButton('act-dislike', snapshot.disliked === true, snapshot.disliked ? 'Disliked' : 'Dislike', 'Dislike / undo dislike')
+  updateToggleButton('act-lyrics', lyricsOpen, 'Lyrics', lyricsOpen ? 'Hide lyrics' : 'Show lyrics')
 
   updateActionError()
   updateQueue(snapshot)
-  if (detail) ensureLyrics(snapshot)
+  if (lyricsOpen) ensureLyrics(snapshot)
   updateProgress()
 }
 
@@ -499,7 +495,7 @@ function setLyrics(snapshot) {
 }
 
 function ensureLyrics(snapshot) {
-  if (!detail) return
+  if (!lyricsOpen) return
   const key = trackKey(snapshot)
   if (lyrics.key === key && lyrics.status !== 'idle') {
     if (lyricsRenderedKey !== key) {
@@ -551,7 +547,7 @@ function renderLyrics() {
 
 function lyricsFollowable() {
   return (
-    detail &&
+    lyricsOpen &&
     lyrics.status === 'loaded' &&
     Boolean(lyrics.data?.found) &&
     Boolean(lyrics.data?.synced) &&
@@ -598,7 +594,7 @@ function scrollLyricsTo(line, smooth) {
 }
 
 function updateLyricsActive(force = false) {
-  if (!detail || !lyrics || lyrics.status !== 'loaded' || !lyrics.data?.found || !lyrics.data.synced) {
+  if (!lyricsOpen || !lyrics || lyrics.status !== 'loaded' || !lyrics.data?.found || !lyrics.data.synced) {
     return
   }
   const lines = lyrics.data.lines || []
@@ -1095,22 +1091,18 @@ function setActionError(message) {
   else updateActionError()
 }
 
-function setDetail(next) {
-  detail = Boolean(next)
+function setLyricsOpen(next) {
+  lyricsOpen = Boolean(next)
   try {
-    localStorage.setItem(DETAIL_KEY, detail ? '1' : '0')
+    localStorage.setItem(LYRICS_KEY, lyricsOpen ? '1' : '0')
   } catch {
     // storage can be unavailable in some frames; the toggle still works for this page
   }
   if (state.connection === 'connected' && state.snapshot) {
     const panel = $('panel')
-    if (panel) panel.classList.toggle('detail', detail)
-    const now = $('now')
-    if (now) {
-      now.setAttribute('aria-expanded', String(detail))
-      now.title = detail ? 'Back to Up next' : 'Show song details and lyrics'
-    }
-    if (detail) {
+    if (panel) panel.classList.toggle('lyrics-open', lyricsOpen)
+    updateToggleButton('act-lyrics', lyricsOpen, 'Lyrics', lyricsOpen ? 'Hide lyrics' : 'Show lyrics')
+    if (lyricsOpen) {
       lyricsFollow = true
       updateSyncVisibility()
       ensureLyrics(state.snapshot)
@@ -1150,8 +1142,8 @@ app.addEventListener('click', (event) => {
     void retry()
     return
   }
-  if (act === 'toggle-detail') {
-    setDetail(!detail)
+  if (act === 'toggle-lyrics') {
+    setLyricsOpen(!lyricsOpen)
     return
   }
   if (act === 'search-clear') {
