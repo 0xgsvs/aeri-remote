@@ -23,7 +23,8 @@ const CLOCK = /^\d{1,3}(?::\d{2}){1,2}$/
 const SEARCH_FILTERS = {
   songs: 'EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D',
   albums: 'EgWKAQIYAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D',
-  artists: 'EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D'
+  artists: 'EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D',
+  playlists: 'EgeKAQQoADgBahIQAxAEEAkQDhAKEAUQERAQEBU%3D'
 } as const
 
 type TextRun = {
@@ -244,6 +245,10 @@ export function parseSearchArtists(body: unknown): AeriSearchCard[] {
   return parseCardRows(body, ['MUSIC_PAGE_TYPE_ARTIST'])
 }
 
+export function parseSearchPlaylists(body: unknown): AeriSearchCard[] {
+  return parseCardRows(body, ['MUSIC_PAGE_TYPE_PLAYLIST'])
+}
+
 function contextPayload(extra: Record<string, unknown>): Record<string, unknown> {
   return {
     context: {
@@ -297,18 +302,20 @@ export async function fetchSearch(
   fetchImpl: typeof fetch = fetch
 ): Promise<AeriSearch> {
   const query = typeof rawInput?.query === 'string' ? rawInput.query.trim() : ''
-  if (!query) return { query: '', songs: [], albums: [], artists: [], error: null }
-  const [songsBody, albumsBody, artistsBody] = await Promise.all([
+  if (!query) return { query: '', songs: [], albums: [], artists: [], playlists: [], error: null }
+  const [songsBody, albumsBody, artistsBody, playlistsBody] = await Promise.all([
     searchFiltered(query, SEARCH_FILTERS.songs, fetchImpl).catch(() => null),
     searchFiltered(query, SEARCH_FILTERS.albums, fetchImpl).catch(() => null),
-    searchFiltered(query, SEARCH_FILTERS.artists, fetchImpl).catch(() => null)
+    searchFiltered(query, SEARCH_FILTERS.artists, fetchImpl).catch(() => null),
+    searchFiltered(query, SEARCH_FILTERS.playlists, fetchImpl).catch(() => null)
   ])
-  if (songsBody === null && albumsBody === null && artistsBody === null) {
+  if (songsBody === null && albumsBody === null && artistsBody === null && playlistsBody === null) {
     return {
       query,
       songs: [],
       albums: [],
       artists: [],
+      playlists: [],
       error: 'Could not reach YouTube Music search. Check your connection and try again.'
     }
   }
@@ -317,6 +324,7 @@ export async function fetchSearch(
     songs: songsBody ? parseSearchSongs(songsBody) : [],
     albums: albumsBody ? parseSearchAlbums(albumsBody) : [],
     artists: artistsBody ? parseSearchArtists(artistsBody) : [],
+    playlists: playlistsBody ? parseSearchPlaylists(playlistsBody) : [],
     error: null
   }
 }
@@ -509,6 +517,62 @@ function parseSongsPage(body: unknown, id: string): AeriBrowse {
   }
 }
 
+function parsePlaylistPage(body: unknown, id: string): AeriBrowse {
+  const header = firstRenderer(body, 'musicResponsiveHeaderRenderer')
+  const title = runsText(header?.title) || 'Playlist'
+  const subtitleParts = [runsText(header?.subtitle), runsText(header?.secondSubtitle)].filter(Boolean)
+  const rows = findShelfRows(body, ['musicPlaylistShelfRenderer', 'musicShelfRenderer'])
+  const seen = new Set<string>()
+  const tracks: AeriSearchTrack[] = []
+  for (const raw of rows) {
+    const row = asRecord(asRecord(raw)?.musicResponsiveListItemRenderer)
+    if (!row) continue
+    const columns = flexColumns(row)
+    const name = runsText({ runs: columns[0] || [] })
+    if (!name) continue
+    const videoId = findVideoId(row)
+    if (!videoId || seen.has(videoId)) continue
+    seen.add(videoId)
+    const artistRuns = columns[1] || []
+    const artist = runsText({ runs: artistRuns }) || 'Unknown artist'
+    const artistId =
+      runBrowse(artistRuns.find((run) => run.browseId && run.pageType === 'MUSIC_PAGE_TYPE_ARTIST')) ||
+      null
+    const albumRuns = columns[2] || []
+    const album = runsText({ runs: albumRuns }) || null
+    const albumId =
+      runBrowse(
+        albumRuns.find(
+          (run) =>
+            run.browseId &&
+            (run.pageType === 'MUSIC_PAGE_TYPE_ALBUM' || run.pageType === 'MUSIC_PAGE_TYPE_AUDIOBOOK')
+        )
+      ) || null
+    const duration =
+      fixedColumnTexts(row)
+        .map(parseClock)
+        .find((value) => value !== null) ??
+      columns
+        .flat()
+        .map((run) => parseClock(run.text))
+        .find((value) => value !== null) ??
+      null
+    tracks.push({ id: videoId, title: name, artist, artistId, album, albumId, duration })
+  }
+  return {
+    kind: 'playlist',
+    id,
+    title,
+    subtitle: subtitleParts.length ? subtitleParts.join(' · ') : null,
+    artist: null,
+    artistId: null,
+    tracks,
+    albumSections: [],
+    allSongs: null,
+    error: null
+  }
+}
+
 function parseDiscographyPage(body: unknown, id: string): AeriBrowse {
   const header = firstRenderer(body, 'musicHeaderRenderer')
   const title = runsText(header?.title) || ''
@@ -554,7 +618,9 @@ function emptyBrowse(kind: AeriBrowseKind, id: string, error: string): AeriBrows
         ? 'Songs'
         : kind === 'discography'
           ? 'Albums'
-          : 'Album'
+          : kind === 'playlist'
+            ? 'Playlist'
+            : 'Album'
   return {
     kind,
     id,
@@ -585,6 +651,10 @@ export function parseDiscographyBrowse(body: unknown, id: string): AeriBrowse {
   return parseDiscographyPage(body, id)
 }
 
+export function parsePlaylistBrowse(body: unknown, id: string): AeriBrowse {
+  return parsePlaylistPage(body, id)
+}
+
 export async function fetchBrowse(
   rawInput: AeriBrowseInput,
   fetchImpl: typeof fetch = fetch
@@ -596,7 +666,9 @@ export async function fetchBrowse(
         ? 'songs'
         : rawInput?.kind === 'discography'
           ? 'discography'
-          : 'album'
+          : rawInput?.kind === 'playlist'
+            ? 'playlist'
+            : 'album'
   const id = typeof rawInput?.id === 'string' ? rawInput.id.trim() : ''
   if (!id) return emptyBrowse(kind, id, 'Missing album, artist or songs id.')
   const params = typeof rawInput?.params === 'string' && rawInput.params ? rawInput.params : null
@@ -609,6 +681,7 @@ export async function fetchBrowse(
     if (kind === 'artist') return parseArtistPage(body, id)
     if (kind === 'songs') return parseSongsPage(body, id)
     if (kind === 'discography') return parseDiscographyPage(body, id)
+    if (kind === 'playlist') return parsePlaylistPage(body, id)
     return parseAlbumPage(body, id)
   } catch {
     return emptyBrowse(

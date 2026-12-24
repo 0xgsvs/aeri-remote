@@ -255,7 +255,7 @@ function searchQueryKey(input: AeriSearchInput): string {
 
 async function getSearch(input: AeriSearchInput): Promise<AeriSearch> {
   const query = typeof input?.query === 'string' ? input.query.trim() : ''
-  if (!query) return { query: '', songs: [], albums: [], artists: [], error: null }
+  if (!query) return { query: '', songs: [], albums: [], artists: [], playlists: [], error: null }
   const key = searchQueryKey(input)
   const cached = searchCache.get(key)
   if (cached) {
@@ -281,8 +281,10 @@ async function getSearch(input: AeriSearchInput): Promise<AeriSearch> {
   return job
 }
 
-function browseKind(kind: unknown): 'album' | 'artist' | 'songs' | 'discography' {
-  return kind === 'artist' || kind === 'songs' || kind === 'discography' ? kind : 'album'
+function browseKind(kind: unknown): 'album' | 'artist' | 'playlist' | 'songs' | 'discography' {
+  return kind === 'artist' || kind === 'songs' || kind === 'discography' || kind === 'playlist'
+    ? kind
+    : 'album'
 }
 
 function browseKey(input: AeriBrowseInput): string {
@@ -304,7 +306,9 @@ async function getBrowse(input: AeriBrowseInput): Promise<AeriBrowse> {
           ? 'Songs'
           : kind === 'discography'
             ? 'Albums'
-            : 'Album'
+            : kind === 'playlist'
+              ? 'Playlist'
+              : 'Album'
     return {
       kind,
       id: '',

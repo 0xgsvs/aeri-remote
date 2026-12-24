@@ -6,8 +6,10 @@ import {
   parseAlbumBrowse,
   parseArtistBrowse,
   parseDiscographyBrowse,
+  parsePlaylistBrowse,
   parseSearchAlbums,
   parseSearchArtists,
+  parseSearchPlaylists,
   parseSearchSongs,
   parseSongsBrowse
 } from './search'
@@ -157,6 +159,12 @@ test('parses album and artist sections, skipping wrong kinds and duplicates', ()
       pageType: 'MUSIC_PAGE_TYPE_ARTIST'
     }),
     cardRow({
+      title: 'Shape of You Mix',
+      subtitle: 'YouTube Music • 80 songs',
+      id: 'VLplaylist',
+      pageType: 'MUSIC_PAGE_TYPE_PLAYLIST'
+    }),
+    cardRow({
       title: 'Duplicate album',
       subtitle: 'Album • Ed Sheeran • 2017',
       id: 'MPREb_T5s950Swfdy',
@@ -173,9 +181,12 @@ test('parses album and artist sections, skipping wrong kinds and duplicates', ()
       subtitle: 'Artist • 221M monthly audience'
     }
   ])
+  assert.deepEqual(parseSearchPlaylists(body), [
+    { id: 'VLplaylist', title: 'Shape of You Mix', subtitle: 'YouTube Music • 80 songs' }
+  ])
 })
 
-test('fetchSearch requests songs, albums and artists in parallel', async () => {
+test('fetchSearch requests songs, albums, artists and playlists in parallel', async () => {
   const calls: { url: string; body: Record<string, unknown> }[] = []
   const fakeFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>
@@ -214,6 +225,21 @@ test('fetchSearch requests songs, albums and artists in parallel', async () => {
         { status: 200 }
       )
     }
+    if (params.includes('EgeK')) {
+      return new Response(
+        JSON.stringify(
+          searchResponse([
+            cardRow({
+              title: 'Shape of You Mix',
+              subtitle: 'YouTube Music • 80 songs',
+              id: 'VLplaylist',
+              pageType: 'MUSIC_PAGE_TYPE_PLAYLIST'
+            })
+          ])
+        ),
+        { status: 200 }
+      )
+    }
     return new Response(
       JSON.stringify(
         searchResponse([
@@ -232,7 +258,7 @@ test('fetchSearch requests songs, albums and artists in parallel', async () => {
   const result = await fetchSearch({ query: '  shape of you  ' }, fakeFetch)
   assert.equal(result.error, null)
   assert.equal(result.query, 'shape of you')
-  assert.equal(calls.length, 3)
+  assert.equal(calls.length, 4)
   assert.ok(calls.every((call) => call.url.includes('/search?prettyPrint=false')))
   assert.ok(calls.every((call) => call.body.query === 'shape of you'))
   assert.equal(result.songs.length, 1)
@@ -242,11 +268,13 @@ test('fetchSearch requests songs, albums and artists in parallel', async () => {
   assert.equal(result.albums[0].title, 'Divide')
   assert.equal(result.artists.length, 1)
   assert.equal(result.artists[0].title, 'Ed Sheeran')
+  assert.equal(result.playlists.length, 1)
+  assert.equal(result.playlists[0].title, 'Shape of You Mix')
 })
 
 test('fetchSearch reports total failure and skips empty queries', async () => {
   const empty = await fetchSearch({ query: '   ' })
-  assert.deepEqual(empty, { query: '', songs: [], albums: [], artists: [], error: null })
+  assert.deepEqual(empty, { query: '', songs: [], albums: [], artists: [], playlists: [], error: null })
   const failing = (async () => new Response('nope', { status: 503 })) as typeof fetch
   const failed = await fetchSearch({ query: 'test' }, failing)
   assert.equal(failed.songs.length, 0)
@@ -474,6 +502,61 @@ test('parses an artist page top songs, albums and show-all songs link', () => {
   assert.deepEqual(discography.albumSections[0].items, [
     { id: 'MPREb_T5s950Swfdy', title: '÷ (Deluxe)', subtitle: 'Album • 2017' }
   ])
+})
+
+test('parses a playlist page with header and tracks', () => {
+  const body = {
+    header: {
+      musicResponsiveHeaderRenderer: {
+        title: { runs: [{ text: 'Shape of You Mix' }] },
+        subtitle: { runs: [{ text: 'Playlist' }, { text: ' • ' }, { text: '2026' }] },
+        secondSubtitle: { runs: [{ text: '80 songs' }, { text: ' • ' }, { text: '5 hours' }] }
+      }
+    },
+    contents: {
+      musicPlaylistShelfRenderer: {
+        contents: [
+          {
+            musicResponsiveListItemRenderer: {
+              flexColumns: [
+                {
+                  musicResponsiveListItemFlexColumnRenderer: {
+                    text: { runs: [{ text: 'Iris' }] }
+                  }
+                },
+                {
+                  musicResponsiveListItemFlexColumnRenderer: {
+                    text: {
+                      runs: [
+                        browseRun('The Goo Goo Dolls', 'UCgoo', 'MUSIC_PAGE_TYPE_ARTIST')
+                      ]
+                    }
+                  }
+                },
+                { musicResponsiveListItemFlexColumnRenderer: { text: {} } }
+              ],
+              fixedColumns: [
+                {
+                  musicResponsiveListItemFixedColumnRenderer: {
+                    text: { runs: [{ text: '3:36' }] }
+                  }
+                }
+              ],
+              playlistItemData: { videoId: 'NdYWuo9OFAw' }
+            }
+          }
+        ]
+      }
+    }
+  }
+  const playlist = parsePlaylistBrowse(body, 'VLplaylist')
+  assert.equal(playlist.kind, 'playlist')
+  assert.equal(playlist.title, 'Shape of You Mix')
+  assert.match(playlist.subtitle || '', /Playlist • 2026 · 80 songs/)
+  assert.equal(playlist.tracks.length, 1)
+  assert.equal(playlist.tracks[0].id, 'NdYWuo9OFAw')
+  assert.equal(playlist.tracks[0].artistId, 'UCgoo')
+  assert.equal(playlist.tracks[0].duration, 216)
 })
 
 test('fetchBrowse posts a browseId and reports errors', async () => {

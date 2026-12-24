@@ -20,6 +20,7 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l9 7-9 7z"/><path d="M18 5v14"/></svg>',
   album: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  playlist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><path d="M18 15v5l4-2.5z"/></svg>',
   artist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>'
 }
 
@@ -59,7 +60,7 @@ let lyricsFollow = true
 let lyricsIgnoreScrollUntil = 0
 let searchOpen = false
 let searchQuery = ''
-let search = { query: '', status: 'idle', songs: [], albums: [], artists: [], error: null }
+let search = { query: '', status: 'idle', songs: [], albums: [], artists: [], playlists: [], error: null }
 let searchSeq = 0
 let searchDebounce = 0
 let searchNotice = ''
@@ -68,7 +69,7 @@ let searchStack = []
 let searchView = { type: 'results' }
 let searchResultsScroll = 0
 let searchShowAllSongs = false
-let searchCollapsed = { albums: false, songs: false, artists: false }
+let searchCollapsed = { albums: false, songs: false, artists: false, playlists: false }
 let pendingPlayId = null
 let pendingPlayUntil = 0
 
@@ -653,7 +654,7 @@ function searchCardRowMarkup(kind, card) {
   return `
     <div class="track-row search-row">
       <button class="search-title browse-title" type="button" data-act="browse-${kind}" data-id="${esc(card.id)}" title="Open ${esc(title)}">
-        <span class="track-icon">${kind === 'album' ? ICON.album : ICON.artist}</span>
+        <span class="track-icon">${kind === 'album' ? ICON.album : kind === 'playlist' ? ICON.playlist : ICON.artist}</span>
         <span class="track-text">
           <span class="track-title">${esc(title)}</span>
           ${subtitle ? `<span class="track-sub">${esc(subtitle)}</span>` : ''}
@@ -674,6 +675,7 @@ function searchResultsMarkup(search) {
   const songs = Array.isArray(search.songs) ? search.songs : []
   const albums = Array.isArray(search.albums) ? search.albums : []
   const artists = Array.isArray(search.artists) ? search.artists : []
+  const playlists = Array.isArray(search.playlists) ? search.playlists : []
   const shownSongs = searchShowAllSongs ? songs : songs.slice(0, 5)
   const groups = []
   if (albums.length > 0) {
@@ -710,6 +712,18 @@ function searchResultsMarkup(search) {
         artists
           .slice(0, 5)
           .map((card) => searchCardRowMarkup('artist', card))
+          .join('')
+      )
+    )
+  }
+  if (playlists.length > 0) {
+    groups.push(
+      searchGroup(
+        'playlists',
+        'Playlists',
+        playlists
+          .slice(0, 5)
+          .map((card) => searchCardRowMarkup('playlist', card))
           .join('')
       )
     )
@@ -784,7 +798,8 @@ function searchBrowseMarkup(view) {
       list
     )}`
   }
-  const title = data.title || (data.kind === 'artist' ? 'Artist' : 'Album')
+  const title =
+    data.title || (data.kind === 'artist' ? 'Artist' : data.kind === 'playlist' ? 'Playlist' : 'Album')
   const artistHtml =
     data.kind === 'album' && data.artist
       ? data.artistId
@@ -797,6 +812,14 @@ function searchBrowseMarkup(view) {
   const trackSubtitle = (item) => {
     if (data.kind === 'album') {
       return item.duration !== null && item.duration !== undefined ? clock(item.duration) : ''
+    }
+    if (data.kind === 'playlist') {
+      return [
+        item.artist || '',
+        item.duration !== null && item.duration !== undefined ? clock(item.duration) : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
     }
     return [
       item.album || '',
@@ -963,7 +986,7 @@ function clearSearch() {
     clearTimeout(searchNoticeTimer)
     searchNoticeTimer = 0
   }
-  search = { query: '', status: 'idle', songs: [], albums: [], artists: [], error: null }
+  search = { query: '', status: 'idle', songs: [], albums: [], artists: [], playlists: [], error: null }
   searchOpen = false
   const panel = $('panel')
   if (panel) panel.classList.remove('searching')
@@ -1001,7 +1024,7 @@ function scheduleSearch() {
     return
   }
   if (search.query !== query) {
-    search = { query, status: 'loading', songs: [], albums: [], artists: [], error: null }
+    search = { query, status: 'loading', songs: [], albums: [], artists: [], playlists: [], error: null }
     renderSearchView()
   }
   searchDebounce = setTimeout(() => {
@@ -1016,7 +1039,7 @@ async function runSearch(query) {
   if (!clean) return
   const seq = ++searchSeq
   resetSearchNavigation()
-  search = { query: clean, status: 'loading', songs: [], albums: [], artists: [], error: null }
+  search = { query: clean, status: 'loading', songs: [], albums: [], artists: [], playlists: [], error: null }
   renderSearchView()
   try {
     const result = await request('aeri.search', { query: clean })
@@ -1024,11 +1047,12 @@ async function runSearch(query) {
     const songs = Array.isArray(result?.songs) ? result.songs : []
     const albums = Array.isArray(result?.albums) ? result.albums : []
     const artists = Array.isArray(result?.artists) ? result.artists : []
+    const playlists = Array.isArray(result?.playlists) ? result.playlists : []
     const error = typeof result?.error === 'string' && result.error ? result.error : null
-    search = { query: clean, status: error ? 'error' : 'loaded', songs, albums, artists, error }
+    search = { query: clean, status: error ? 'error' : 'loaded', songs, albums, artists, playlists, error }
   } catch (error) {
     if (seq !== searchSeq) return
-    search = { query: clean, status: 'error', songs: [], albums: [], artists: [], error: errorText(error) }
+    search = { query: clean, status: 'error', songs: [], albums: [], artists: [], playlists: [], error: errorText(error) }
   }
   renderSearchView()
 }
@@ -1180,9 +1204,10 @@ app.addEventListener('click', (event) => {
     }
     return
   }
-  if (act === 'browse-album' || act === 'browse-artist') {
+  if (act === 'browse-album' || act === 'browse-artist' || act === 'browse-playlist') {
     const id = target.getAttribute('data-id') || ''
-    if (id) openSearchBrowse(act === 'browse-artist' ? 'artist' : 'album', id)
+    const kind = act === 'browse-artist' ? 'artist' : act === 'browse-playlist' ? 'playlist' : 'album'
+    if (id) openSearchBrowse(kind, id)
     return
   }
   if (act === 'search-details') {

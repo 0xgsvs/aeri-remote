@@ -97,6 +97,7 @@ export type AeriSearch = {
   songs: AeriSearchTrack[]
   albums: AeriSearchCard[]
   artists: AeriSearchCard[]
+  playlists: AeriSearchCard[]
   error: string | null
 }
 
@@ -104,7 +105,7 @@ export type AeriSearchInput = {
   query: string
 }
 
-export type AeriBrowseKind = 'album' | 'artist' | 'songs' | 'discography'
+export type AeriBrowseKind = 'album' | 'artist' | 'playlist' | 'songs' | 'discography'
 
 export type AeriBrowseInput = {
   kind: AeriBrowseKind
