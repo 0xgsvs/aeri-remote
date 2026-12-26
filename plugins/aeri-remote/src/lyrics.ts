@@ -1,7 +1,13 @@
 // Lyrics lookup: Aeri's Better Lyrics stream (word/syllable-timed TTML, QRC and LRC from
 // Better Lyrics, BiniLyrics, QQ Music, KuGou and LRCLIB) with LRCLIB direct as fallback.
 import type { AeriLyricLine, AeriLyrics, AeriLyricsInput } from './protocol'
-import { parseEnhancedLrc, parseQrc, parseStreamProviders, parseTtml } from './lyrics-parse'
+import {
+  parseEnhancedLrc,
+  parseLrcLineStamps,
+  parseQrc,
+  parseStreamProviders,
+  parseTtml
+} from './lyrics-parse'
 
 const LRCLIB_SEARCH = 'https://lrclib.net/api/search'
 const LYRICS_PROXY = 'https://lyrics.aerimusic.app/v2/lyrics'
@@ -39,6 +45,15 @@ function nonEmptyLines(lines: AeriLyricLine[]): boolean {
   return lines.some((line) => line && typeof line.text === 'string' && line.text.trim().length > 0)
 }
 
+function jsonStringField(raw: string, field: string): string | null {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    return parsed && typeof parsed[field] === 'string' ? (parsed[field] as string) : null
+  } catch {
+    return null
+  }
+}
+
 function lyricsFromStream(body: string, input: AeriLyricsInput): AeriLyrics | null {
   const candidates: StreamCandidate[] = []
   for (const event of parseStreamProviders(body)) {
@@ -49,13 +64,7 @@ function lyricsFromStream(body: string, input: AeriLyricsInput): AeriLyrics | nu
     if (event.provider === 'golyrics') {
       const raw = typeof results.lyrics === 'string' ? results.lyrics : ''
       if (!raw) continue
-      let ttml = raw
-      try {
-        const parsed = JSON.parse(raw) as { ttml?: unknown }
-        if (typeof parsed.ttml === 'string') ttml = parsed.ttml
-      } catch {
-        // already raw TTML
-      }
+      const ttml = jsonStringField(raw, 'ttml') ?? raw
       const parsed = parseTtml(ttml, input.duration)
       lines = parsed.lines
       wordSynced = parsed.wordSynced
@@ -70,25 +79,13 @@ function lyricsFromStream(body: string, input: AeriLyricsInput): AeriLyrics | nu
     } else if (event.provider === 'qq') {
       const raw = typeof results.lyrics === 'string' ? results.lyrics : ''
       if (!raw) continue
-      let qrc = raw
-      try {
-        const parsed = JSON.parse(raw) as { lyrics?: unknown }
-        if (typeof parsed.lyrics === 'string') qrc = parsed.lyrics
-      } catch {
-        // already raw QRC XML
-      }
+      const qrc = jsonStringField(raw, 'lyrics') ?? raw
       lines = parseQrc(qrc, input.title, input.artist, input.duration)
       wordSynced = lines.some((line) => Array.isArray(line.words) && line.words.length > 0)
     } else if (event.provider === 'kugou') {
       const raw = typeof results.lyrics === 'string' ? results.lyrics : ''
       if (!raw) continue
-      let lrc = raw
-      try {
-        const parsed = JSON.parse(raw) as { lyrics?: unknown }
-        if (typeof parsed.lyrics === 'string') lrc = parsed.lyrics
-      } catch {
-        // already raw LRC
-      }
+      const lrc = jsonStringField(raw, 'lyrics') ?? raw
       lines = parseEnhancedLrc(lrc, input.duration)
       wordSynced = lines.some((line) => Array.isArray(line.words) && line.words.length > 0)
     } else if (event.provider === 'lrclib') {
@@ -210,33 +207,13 @@ export function artistVariants(artist: string): string[] {
   return out
 }
 
-function fractionToMs(fraction: string | undefined): number {
-  if (!fraction) return 0
-  if (fraction.length === 1) return Number(fraction) * 100
-  if (fraction.length === 2) return Number(fraction) * 10
-  return Number(fraction.slice(0, 3))
-}
-
 /** Parse LRC text into minute/second-timed lines. Metadata and untimed lines are ignored. */
 export function parseLrc(text: string): AeriLyricLine[] {
   const lines: AeriLyricLine[] = []
-  const stamp = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g
   for (const rawLine of text.split(/\r?\n/)) {
-    stamp.lastIndex = 0
-    const times: number[] = []
-    let match: RegExpExecArray | null
-    let lastEnd = 0
-    while ((match = stamp.exec(rawLine)) !== null) {
-      const minutes = Number(match[1])
-      const seconds = Number(match[2])
-      const fraction = match[3] ? fractionToMs(match[3]) : 0
-      if (Number.isFinite(minutes) && Number.isFinite(seconds)) {
-        times.push(minutes * 60 + seconds + fraction / 1000)
-      }
-      lastEnd = stamp.lastIndex
-    }
+    const { times, body } = parseLrcLineStamps(rawLine)
     if (times.length === 0) continue
-    const lyric = rawLine.slice(lastEnd).trim()
+    const lyric = body.trim()
     if (!lyric) continue
     for (const time of times) lines.push({ time, text: lyric })
   }

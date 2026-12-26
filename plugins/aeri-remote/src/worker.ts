@@ -38,13 +38,69 @@ let view: AeriViewState = { connection: 'connecting', error: null, snapshot: nul
 let cover: AeriCover = { id: null, url: null, dataUrl: null }
 let coverRequestSeq = 0
 let coverAbort: AbortController | null = null
+type MemoOptions<T> = {
+  max: number
+  cacheable: (value: T) => boolean
+}
+
+function createMemo<K, T>(options: MemoOptions<T>) {
+  const cache = new Map<K, T>()
+  const inFlight = new Map<K, Promise<T>>()
+  return {
+    clear(): void {
+      cache.clear()
+      inFlight.clear()
+    },
+    clearInFlight(): void {
+      inFlight.clear()
+    },
+    get(key: K, load: () => Promise<T>): Promise<T> {
+      const cached = cache.get(key)
+      if (cached !== undefined) {
+        cache.delete(key)
+        cache.set(key, cached)
+        return Promise.resolve(cached)
+      }
+      const pending = inFlight.get(key)
+      if (pending) return pending
+      const job = load()
+        .then((result) => {
+          if (options.cacheable(result)) {
+            if (cache.size >= options.max) {
+              const oldest = cache.keys().next().value
+              if (oldest !== undefined) cache.delete(oldest)
+            }
+            cache.delete(key)
+            cache.set(key, result)
+          }
+          return result
+        })
+        .finally(() => {
+          inFlight.delete(key)
+        })
+      inFlight.set(key, job)
+      return job
+    }
+  }
+}
+
+function hasNoError(result: { error: string | null }): boolean {
+  return !result.error
+}
+
 const coverCache = new Map<string, string>()
-const lyricsCache = new Map<string, AeriLyrics>()
-const lyricsInFlight = new Map<string, Promise<AeriLyrics>>()
-const searchCache = new Map<string, AeriSearch>()
-const searchInFlight = new Map<string, Promise<AeriSearch>>()
-const browseCache = new Map<string, AeriBrowse>()
-const browseInFlight = new Map<string, Promise<AeriBrowse>>()
+const lyricsMemo = createMemo<string, AeriLyrics>({
+  max: MAX_LYRICS_CACHE,
+  cacheable: hasNoError
+})
+const searchMemo = createMemo<string, AeriSearch>({
+  max: MAX_SEARCH_CACHE,
+  cacheable: hasNoError
+})
+const browseMemo = createMemo<string, AeriBrowse>({
+  max: MAX_BROWSE_CACHE,
+  cacheable: hasNoError
+})
 let lastStatusSig = ''
 
 function env(): Record<string, string | undefined> {
@@ -219,34 +275,13 @@ function lyricsCacheKey(input: AeriLyricsInput): string {
     id,
     String(input.title || '').trim().toLowerCase(),
     String(input.artist || '').trim().toLowerCase(),
+    String(input.album || '').trim().toLowerCase(),
     typeof input.duration === 'number' ? Math.round(input.duration) : 0
   ].join('|')
 }
 
 async function getLyrics(input: AeriLyricsInput): Promise<AeriLyrics> {
-  const key = lyricsCacheKey(input)
-  const cached = lyricsCache.get(key)
-  if (cached) {
-    lyricsCache.delete(key)
-    lyricsCache.set(key, cached)
-    return cached
-  }
-  const pending = lyricsInFlight.get(key)
-  if (pending) return pending
-  const job = fetchLyrics(input)
-    .then((result) => {
-      if (lyricsCache.size >= MAX_LYRICS_CACHE) {
-        const oldest = lyricsCache.keys().next().value
-        if (oldest !== undefined) lyricsCache.delete(oldest)
-      }
-      lyricsCache.set(key, result)
-      return result
-    })
-    .finally(() => {
-      lyricsInFlight.delete(key)
-    })
-  lyricsInFlight.set(key, job)
-  return job
+  return lyricsMemo.get(lyricsCacheKey(input), () => fetchLyrics(input))
 }
 
 function searchQueryKey(input: AeriSearchInput): string {
@@ -256,29 +291,7 @@ function searchQueryKey(input: AeriSearchInput): string {
 async function getSearch(input: AeriSearchInput): Promise<AeriSearch> {
   const query = typeof input?.query === 'string' ? input.query.trim() : ''
   if (!query) return { query: '', songs: [], albums: [], artists: [], playlists: [], error: null }
-  const key = searchQueryKey(input)
-  const cached = searchCache.get(key)
-  if (cached) {
-    searchCache.delete(key)
-    searchCache.set(key, cached)
-    return cached
-  }
-  const pending = searchInFlight.get(key)
-  if (pending) return pending
-  const job = fetchSearch({ query })
-    .then((result) => {
-      if (searchCache.size >= MAX_SEARCH_CACHE) {
-        const oldest = searchCache.keys().next().value
-        if (oldest !== undefined) searchCache.delete(oldest)
-      }
-      searchCache.set(key, result)
-      return result
-    })
-    .finally(() => {
-      searchInFlight.delete(key)
-    })
-  searchInFlight.set(key, job)
-  return job
+  return searchMemo.get(searchQueryKey(input), () => fetchSearch({ query }))
 }
 
 function browseKind(kind: unknown): 'album' | 'artist' | 'playlist' | 'songs' | 'discography' {
@@ -322,29 +335,7 @@ async function getBrowse(input: AeriBrowseInput): Promise<AeriBrowse> {
       error: 'Missing album, artist or songs id.'
     }
   }
-  const key = browseKey(input)
-  const cached = browseCache.get(key)
-  if (cached) {
-    browseCache.delete(key)
-    browseCache.set(key, cached)
-    return cached
-  }
-  const pending = browseInFlight.get(key)
-  if (pending) return pending
-  const job = fetchBrowse({ kind, id, params })
-    .then((result) => {
-      if (browseCache.size >= MAX_BROWSE_CACHE) {
-        const oldest = browseCache.keys().next().value
-        if (oldest !== undefined) browseCache.delete(oldest)
-      }
-      browseCache.set(key, result)
-      return result
-    })
-    .finally(() => {
-      browseInFlight.delete(key)
-    })
-  browseInFlight.set(key, job)
-  return job
+  return browseMemo.get(browseKey(input), () => fetchBrowse({ kind, id, params }))
 }
 
 function commandOrMessage(command: AeriCommand): string | undefined {
@@ -358,12 +349,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   coverRequestSeq = 0
   coverAbort = null
   coverCache.clear()
-  lyricsCache.clear()
-  lyricsInFlight.clear()
-  searchCache.clear()
-  searchInFlight.clear()
-  browseCache.clear()
-  browseInFlight.clear()
+  lyricsMemo.clear()
+  searchMemo.clear()
+  browseMemo.clear()
   lastStatusSig = ''
   client = null
 
@@ -432,7 +420,7 @@ export function deactivate(): void {
   }
   client?.stop()
   client = null
-  lyricsInFlight.clear()
-  searchInFlight.clear()
-  browseInFlight.clear()
+  lyricsMemo.clearInFlight()
+  searchMemo.clearInFlight()
+  browseMemo.clearInFlight()
 }

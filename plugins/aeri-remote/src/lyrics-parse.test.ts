@@ -1,6 +1,12 @@
 // Rich lyric parser tests: TTML word timing + extras, QRC syllables, enhanced LRC.
 import { assert, test } from 'orca/testing'
-import { parseEnhancedLrc, parseQrc, parseStreamProviders, parseTtml } from './lyrics-parse'
+import {
+  decodeXml,
+  parseEnhancedLrc,
+  parseQrc,
+  parseStreamProviders,
+  parseTtml
+} from './lyrics-parse'
 
 test('parses TTML line and word timings with language and extras', () => {
   const ttml = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" itunes:timing="Word" xml:lang="en">
@@ -61,6 +67,48 @@ test('parses enhanced LRC word stamps', () => {
   assert.equal(lines[0].words?.[1].start, 1.5)
   assert.equal(lines[0].words?.[1].end, 3)
   assert.equal(lines[1].words, undefined)
+})
+
+test('repeated LRC line stamps keep their own times and word timings only once', () => {
+  const lines = parseEnhancedLrc(
+    '[00:10.00][01:02.00]<00:10.00>Hello <00:10.50>world\n[00:20.00]next',
+    120
+  )
+  assert.deepEqual(
+    lines.map((line) => line.time),
+    [10, 20, 62]
+  )
+  assert.equal(lines[0].text, 'Hello world')
+  assert.equal(lines[0].words?.length, 2)
+  assert.equal(lines[0].words?.[1].end, 20)
+  assert.equal(lines[0].end, 20)
+  assert.equal(lines[1].text, 'next')
+  assert.equal(lines[1].end, 62)
+  assert.equal(lines[2].text, 'Hello world')
+  assert.equal(lines[2].words, undefined)
+  assert.equal(lines[2].end, 120)
+})
+
+test('skips QRC credit rows with CJK labels', () => {
+  const qrc = `<QrcInfos><LyricInfo><Lyric_1 LyricContent="[0,1000]作词 : 某人
+[2000,1000]First(2000,500) (2500,500)line(2500,500)" /></LyricInfo></QrcInfos>`
+  const lines = parseQrc(qrc, '', '', 10)
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].time, 2)
+  assert.equal(lines[0].text, 'First line')
+})
+
+test('decodeXml ignores out-of-range entities and parseSeconds rejects malformed timings', () => {
+  assert.equal(decodeXml('&#99999999;'), '&#99999999;')
+  assert.equal(decodeXml('&#x110000;'), '&#x110000;')
+  assert.equal(decodeXml('&#65;&amp;&#x1F600;'), 'A&\u{1f600}')
+  for (const value of ['soon', '-1', '1:xx']) {
+    const parsed = parseTtml(`<tt><body><p begin="${value}">x</p></body></tt>`)
+    assert.equal(parsed.lines.length, 0, value)
+  }
+  assert.equal(parseTtml('<tt><body><p begin="00:01.50">x</p></body></tt>').lines[0].time, 1.5)
+  assert.equal(parseTtml('<tt><body><p begin="1.5s">x</p></body></tt>').lines[0].time, 1.5)
+  assert.equal(parseTtml('<tt><body><p begin="500ms">x</p></body></tt>').lines[0].time, 0.5)
 })
 
 test('parses SSE provider events', () => {

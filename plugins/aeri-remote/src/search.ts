@@ -165,16 +165,54 @@ function runBrowse(run: TextRun | undefined): string | null {
   return run && run.browseId ? run.browseId : null
 }
 
+const ALBUM_PAGE_TYPES = ['MUSIC_PAGE_TYPE_ALBUM', 'MUSIC_PAGE_TYPE_AUDIOBOOK']
+const ARTIST_PAGE_TYPES = ['MUSIC_PAGE_TYPE_ARTIST']
+
+function pageTypeAllowed(pageType: string | null, kinds: readonly string[]): boolean {
+  return !pageType || kinds.includes(pageType)
+}
+
+function columnText(columns: TextRun[][], index: number): string {
+  return runsText({ runs: columns[index] || [] })
+}
+
+function runForPageTypes(runs: TextRun[], kinds: readonly string[]): TextRun | undefined {
+  return runs.find(
+    (run) => Boolean(run.browseId) && run.pageType !== null && kinds.includes(run.pageType)
+  )
+}
+
+function artistIdOf(runs: TextRun[]): string | null {
+  return runBrowse(runForPageTypes(runs, ARTIST_PAGE_TYPES))
+}
+
+function albumIdOf(runs: TextRun[]): string | null {
+  return runBrowse(runForPageTypes(runs, ALBUM_PAGE_TYPES))
+}
+
+function findDuration(row: JsonRecord, columns: TextRun[][]): number | null {
+  const fixed = fixedColumnTexts(row)
+    .map(parseClock)
+    .find((value) => value !== null)
+  if (fixed !== undefined) return fixed
+  return (
+    columns
+      .flat()
+      .map((run) => parseClock(run.text))
+      .find((value) => value !== null) ?? null
+  )
+}
+
 function parseSongRow(row: JsonRecord): AeriSearchTrack | null {
   const columns = flexColumns(row)
   if (columns.length === 0) return null
-  const title = runsText({ runs: columns[0] })
+  const title = columnText(columns, 0)
   if (!title) return null
   const id = findVideoId(row)
   if (!id) return null
 
   const metaRuns = columns[1] || []
-  const meta = runsText({ runs: metaRuns })
+  const meta = columnText(columns, 1)
   const parts = meta
     .split(/\s*•\s*/)
     .map((part) => part.trim())
@@ -186,19 +224,15 @@ function parseSongRow(row: JsonRecord): AeriSearchTrack | null {
   const artist = parts[0] || 'Unknown artist'
   const album = parts.length > 1 ? parts.slice(1).join(' • ') : null
 
-  let artistId: string | null = null
-  let albumId: string | null = null
-  for (const run of metaRuns) {
-    if (!run.browseId) continue
-    if (!artistId && run.pageType === 'MUSIC_PAGE_TYPE_ARTIST') artistId = run.browseId
-    if (
-      !albumId &&
-      (run.pageType === 'MUSIC_PAGE_TYPE_ALBUM' || run.pageType === 'MUSIC_PAGE_TYPE_AUDIOBOOK')
-    ) {
-      albumId = run.browseId
-    }
+  return {
+    id,
+    title,
+    artist,
+    artistId: artistIdOf(metaRuns),
+    album,
+    albumId: albumIdOf(metaRuns),
+    duration
   }
-  return { id, title, artist, artistId, album, albumId, duration }
 }
 
 function parseSongRows(body: unknown): AeriSearchTrack[] {
@@ -219,12 +253,12 @@ function parseCardRows(body: unknown, kinds: string[]): AeriSearchCard[] {
   const out: AeriSearchCard[] = []
   for (const row of searchRows(body)) {
     const target = browseEndpointOf(row.navigationEndpoint)
-    if (!target || (target.pageType && !kinds.includes(target.pageType))) continue
+    if (!target || !pageTypeAllowed(target.pageType, kinds)) continue
     const columns = flexColumns(row)
     if (columns.length === 0) continue
-    const title = runsText({ runs: columns[0] })
+    const title = columnText(columns, 0)
     if (!title) continue
-    const subtitle = runsText({ runs: columns[1] || [] })
+    const subtitle = columnText(columns, 1)
     if (seen.has(target.id)) continue
     seen.add(target.id)
     out.push({ id: target.id, title, subtitle })
@@ -238,11 +272,11 @@ export function parseSearchSongs(body: unknown): AeriSearchTrack[] {
 }
 
 export function parseSearchAlbums(body: unknown): AeriSearchCard[] {
-  return parseCardRows(body, ['MUSIC_PAGE_TYPE_ALBUM', 'MUSIC_PAGE_TYPE_AUDIOBOOK'])
+  return parseCardRows(body, ALBUM_PAGE_TYPES)
 }
 
 export function parseSearchArtists(body: unknown): AeriSearchCard[] {
-  return parseCardRows(body, ['MUSIC_PAGE_TYPE_ARTIST'])
+  return parseCardRows(body, ARTIST_PAGE_TYPES)
 }
 
 export function parseSearchPlaylists(body: unknown): AeriSearchCard[] {
@@ -339,35 +373,17 @@ function findShelfRows(body: unknown, keys: string[]): unknown[] {
 
 function artistSongRow(row: JsonRecord, fallbackArtist: string, fallbackArtistId: string): AeriSearchTrack | null {
   const columns = flexColumns(row)
-  const name = runsText({ runs: columns[0] || [] })
+  const name = columnText(columns, 0)
   if (!name) return null
   const videoId = findVideoId(row)
   if (!videoId) return null
   const artistRuns = columns[1] || []
   const artist = runsText({ runs: artistRuns }) || fallbackArtist
-  const artistId =
-    runBrowse(artistRuns.find((run) => run.browseId && run.pageType === 'MUSIC_PAGE_TYPE_ARTIST')) ||
-    fallbackArtistId
+  const artistId = artistIdOf(artistRuns) || fallbackArtistId
   const albumRuns = columns[3] || []
   const album = runsText({ runs: albumRuns }) || null
-  const albumId =
-    runBrowse(
-      albumRuns.find(
-        (run) =>
-          run.browseId &&
-          (run.pageType === 'MUSIC_PAGE_TYPE_ALBUM' || run.pageType === 'MUSIC_PAGE_TYPE_AUDIOBOOK')
-      )
-    ) || null
-  const duration =
-    fixedColumnTexts(row)
-      .map(parseClock)
-      .find((value) => value !== null) ??
-    columns
-      .flat()
-      .map((run) => parseClock(run.text))
-      .find((value) => value !== null) ??
-    null
-  return { id: videoId, title: name, artist, artistId, album, albumId, duration }
+  const duration = findDuration(row, columns)
+  return { id: videoId, title: name, artist, artistId, album, albumId: albumIdOf(albumRuns), duration }
 }
 
 function parseAlbumPage(body: unknown, id: string): AeriBrowse {
@@ -379,7 +395,7 @@ function parseAlbumPage(body: unknown, id: string): AeriBrowse {
     .map((run) => run.text)
     .join('')
     .trim() || null
-  const artistId = runBrowse(straplineRuns.find((run) => run.browseId && run.pageType === 'MUSIC_PAGE_TYPE_ARTIST')) || null
+  const artistId = artistIdOf(straplineRuns)
 
   const seen = new Set<string>()
   const tracks: AeriSearchTrack[] = []
@@ -387,12 +403,11 @@ function parseAlbumPage(body: unknown, id: string): AeriBrowse {
     const row = asRecord(asRecord(raw)?.musicResponsiveListItemRenderer)
     if (!row) continue
     const columns = flexColumns(row)
-    const name = runsText({ runs: columns[0] || [] })
+    const name = columnText(columns, 0)
     if (!name) continue
     const videoId = findVideoId(row)
     if (!videoId || seen.has(videoId)) continue
     seen.add(videoId)
-    const duration = fixedColumnTexts(row).map(parseClock).find((value) => value !== null) ?? null
     tracks.push({
       id: videoId,
       title: name,
@@ -400,7 +415,7 @@ function parseAlbumPage(body: unknown, id: string): AeriBrowse {
       artistId,
       album: title || null,
       albumId: id,
-      duration
+      duration: findDuration(row, [])
     })
   }
   return {
@@ -417,6 +432,27 @@ function parseAlbumPage(body: unknown, id: string): AeriBrowse {
   }
 }
 
+function albumCardFromRenderer(item: JsonRecord, seen: Set<string>): AeriSearchCard | null {
+  const target = browseEndpointOf(item.navigationEndpoint)
+  if (!target || !pageTypeAllowed(target.pageType, ALBUM_PAGE_TYPES)) return null
+  const name = runsText(item.title)
+  if (!name || seen.has(target.id)) return null
+  seen.add(target.id)
+  return { id: target.id, title: name, subtitle: runsText(item.subtitle) }
+}
+
+function collectAlbumCards(renderers: JsonRecord[], limit: number): AeriSearchCard[] {
+  const items: AeriSearchCard[] = []
+  const seen = new Set<string>()
+  for (const item of renderers) {
+    const card = albumCardFromRenderer(item, seen)
+    if (!card) continue
+    items.push(card)
+    if (items.length >= limit) break
+  }
+  return items
+}
+
 function parseArtistAlbumSections(body: unknown): AeriSearchAlbumSection[] {
   const carousels: JsonRecord[] = []
   collectRenderers(body, 'musicCarouselShelfRenderer', carousels)
@@ -425,26 +461,12 @@ function parseArtistAlbumSections(body: unknown): AeriSearchAlbumSection[] {
     const header = asRecord(asRecord(carousel.header)?.musicCarouselShelfBasicHeaderRenderer)
     const title = runsText(header?.title)
     if (!/album|single/i.test(title)) continue
-    const items: AeriSearchCard[] = []
-    const seen = new Set<string>()
+    const renderers: JsonRecord[] = []
     for (const raw of asArray(carousel.contents)) {
       const item = asRecord(asRecord(raw)?.musicTwoRowItemRenderer)
-      if (!item) continue
-      const target = browseEndpointOf(item.navigationEndpoint)
-      if (!target) continue
-      if (
-        target.pageType &&
-        target.pageType !== 'MUSIC_PAGE_TYPE_ALBUM' &&
-        target.pageType !== 'MUSIC_PAGE_TYPE_AUDIOBOOK'
-      ) {
-        continue
-      }
-      const name = runsText(item.title)
-      if (!name || seen.has(target.id)) continue
-      seen.add(target.id)
-      items.push({ id: target.id, title: name, subtitle: runsText(item.subtitle) })
-      if (items.length >= 10) break
+      if (item) renderers.push(item)
     }
+    const items = collectAlbumCards(renderers, 10)
     const moreContent = asRecord(header?.moreContentButton)
     const moreButton = asRecord(moreContent?.buttonRenderer)
     const moreTarget = browseEndpointOf(moreButton?.navigationEndpoint)
@@ -528,36 +550,24 @@ function parsePlaylistPage(body: unknown, id: string): AeriBrowse {
     const row = asRecord(asRecord(raw)?.musicResponsiveListItemRenderer)
     if (!row) continue
     const columns = flexColumns(row)
-    const name = runsText({ runs: columns[0] || [] })
+    const name = columnText(columns, 0)
     if (!name) continue
     const videoId = findVideoId(row)
     if (!videoId || seen.has(videoId)) continue
     seen.add(videoId)
     const artistRuns = columns[1] || []
     const artist = runsText({ runs: artistRuns }) || 'Unknown artist'
-    const artistId =
-      runBrowse(artistRuns.find((run) => run.browseId && run.pageType === 'MUSIC_PAGE_TYPE_ARTIST')) ||
-      null
     const albumRuns = columns[2] || []
     const album = runsText({ runs: albumRuns }) || null
-    const albumId =
-      runBrowse(
-        albumRuns.find(
-          (run) =>
-            run.browseId &&
-            (run.pageType === 'MUSIC_PAGE_TYPE_ALBUM' || run.pageType === 'MUSIC_PAGE_TYPE_AUDIOBOOK')
-        )
-      ) || null
-    const duration =
-      fixedColumnTexts(row)
-        .map(parseClock)
-        .find((value) => value !== null) ??
-      columns
-        .flat()
-        .map((run) => parseClock(run.text))
-        .find((value) => value !== null) ??
-      null
-    tracks.push({ id: videoId, title: name, artist, artistId, album, albumId, duration })
+    tracks.push({
+      id: videoId,
+      title: name,
+      artist,
+      artistId: artistIdOf(artistRuns),
+      album,
+      albumId: albumIdOf(albumRuns),
+      duration: findDuration(row, columns)
+    })
   }
   return {
     kind: 'playlist',
@@ -578,24 +588,7 @@ function parseDiscographyPage(body: unknown, id: string): AeriBrowse {
   const title = runsText(header?.title) || ''
   const rows: JsonRecord[] = []
   collectRenderers(body, 'musicTwoRowItemRenderer', rows)
-  const items: AeriSearchCard[] = []
-  const seen = new Set<string>()
-  for (const row of rows) {
-    const target = browseEndpointOf(row.navigationEndpoint)
-    if (!target) continue
-    if (
-      target.pageType &&
-      target.pageType !== 'MUSIC_PAGE_TYPE_ALBUM' &&
-      target.pageType !== 'MUSIC_PAGE_TYPE_AUDIOBOOK'
-    ) {
-      continue
-    }
-    const name = runsText(row.title)
-    if (!name || seen.has(target.id)) continue
-    seen.add(target.id)
-    items.push({ id: target.id, title: name, subtitle: runsText(row.subtitle) })
-    if (items.length >= 200) break
-  }
+  const items = collectAlbumCards(rows, 200)
   return {
     kind: 'discography',
     id,

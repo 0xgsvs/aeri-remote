@@ -212,6 +212,114 @@ test('connects, mirrors snapshots, fetches cover art, sends commands and updates
   }
 })
 
+test('retries failed lyrics, search and browse requests instead of caching errors', async () => {
+  const globals = globalThis as unknown as FakeGlobals
+  const env = globals.process?.env
+  const saved = {
+    WebSocket: globals.WebSocket,
+    fetch: globals.fetch,
+    AERI_REMOTE_URL: env?.AERI_REMOTE_URL,
+    ORCA_PLUGIN_TEST_ROOT: env?.ORCA_PLUGIN_TEST_ROOT,
+    ORCA_PLUGIN_CHECK_PANELS: env?.ORCA_PLUGIN_CHECK_PANELS
+  }
+  if (env) {
+    env.AERI_REMOTE_URL = 'ws://127.0.0.1:26540'
+    delete env.ORCA_PLUGIN_TEST_ROOT
+    delete env.ORCA_PLUGIN_CHECK_PANELS
+  }
+  globals.WebSocket = FakeSocket
+  let failing = true
+  const calls = { lyrics: 0, search: 0, browse: 0 }
+  globals.fetch = async (url: unknown) => {
+    const target = String(url)
+    if (target.includes('lyrics.aerimusic.app')) {
+      calls.lyrics++
+      if (failing) throw new Error('offline')
+      return { ok: true, text: async () => '' }
+    }
+    if (target.includes('lrclib.net')) {
+      calls.lyrics++
+      if (failing) throw new Error('offline')
+      return {
+        ok: true,
+        json: async () => [{ duration: 213, syncedLyrics: '[00:02.00]Hello', plainLyrics: 'Hello' }]
+      }
+    }
+    if (target.includes('/search?')) {
+      calls.search++
+      if (failing) return new Response('offline', { status: 503 })
+      return new Response('{}', { status: 200 })
+    }
+    if (target.includes('/browse?')) {
+      calls.browse++
+      if (failing) return new Response('offline', { status: 503 })
+      return new Response(
+        JSON.stringify({
+          header: { musicResponsiveHeaderRenderer: { title: { runs: [{ text: 'Album' }] } } },
+          contents: {}
+        }),
+        { status: 200 }
+      )
+    }
+    throw new Error(`unexpected url ${target}`)
+  }
+  FakeSocket.last = null
+  try {
+    const worker = await mountWorker(workerModule, { host: mockHost() })
+    const socket = latestSocket()
+    assert.ok(socket)
+    socket!.open()
+
+    const lyricInput = {
+      id: snapshot.id,
+      title: 'Song Title',
+      artist: 'Artist Name',
+      album: 'Album Name',
+      duration: 213
+    }
+    const failedLyrics = await worker.request('aeri.lyrics', lyricInput)
+    assert.equal(failedLyrics.found, false)
+    assert.match(failedLyrics.error || '', /Could not reach LRCLIB/)
+    const failedSearch = await worker.request('aeri.search', { query: 'hello' })
+    assert.match(failedSearch.error || '', /Could not reach YouTube Music/)
+    const failedBrowse = await worker.request('aeri.browse', { kind: 'album', id: 'MPREb_x' })
+    assert.match(failedBrowse.error || '', /Could not load this album/)
+    const failedCounts = { ...calls }
+    assert.ok(failedCounts.lyrics > 0)
+    assert.ok(failedCounts.search > 0)
+    assert.ok(failedCounts.browse > 0)
+
+    failing = false
+    const lyrics = await worker.request('aeri.lyrics', lyricInput)
+    assert.equal(lyrics.found, true)
+    assert.ok(calls.lyrics > failedCounts.lyrics, 'failed lyrics were not cached')
+    const searched = await worker.request('aeri.search', { query: 'hello' })
+    assert.equal(searched.error, null)
+    assert.ok(calls.search > failedCounts.search, 'failed search was not cached')
+    const browsed = await worker.request('aeri.browse', { kind: 'album', id: 'MPREb_x' })
+    assert.equal(browsed.error, null)
+    assert.ok(calls.browse > failedCounts.browse, 'failed browse was not cached')
+
+    const successCounts = { ...calls }
+    await worker.request('aeri.lyrics', lyricInput)
+    await worker.request('aeri.search', { query: 'hello' })
+    await worker.request('aeri.browse', { kind: 'album', id: 'MPREb_x' })
+    assert.deepEqual(calls, successCounts, 'successful results stay cached')
+    await worker.deactivate()
+  } finally {
+    globals.WebSocket = saved.WebSocket
+    globals.fetch = saved.fetch
+    if (env) {
+      if (saved.AERI_REMOTE_URL === undefined) delete env.AERI_REMOTE_URL
+      else env.AERI_REMOTE_URL = saved.AERI_REMOTE_URL
+      if (saved.ORCA_PLUGIN_TEST_ROOT === undefined) delete env.ORCA_PLUGIN_TEST_ROOT
+      else env.ORCA_PLUGIN_TEST_ROOT = saved.ORCA_PLUGIN_TEST_ROOT
+      if (saved.ORCA_PLUGIN_CHECK_PANELS === undefined) delete env.ORCA_PLUGIN_CHECK_PANELS
+      else env.ORCA_PLUGIN_CHECK_PANELS = saved.ORCA_PLUGIN_CHECK_PANELS
+    }
+  }
+})
+
 test('serves LRCLIB lyrics lazily and caches the result', async () => {
   const globals = globalThis as unknown as FakeGlobals
   const env = globals.process?.env
@@ -259,6 +367,9 @@ test('serves LRCLIB lyrics lazily and caches the result', async () => {
     const second = await worker.request('aeri.lyrics', input)
     assert.deepEqual(second, first)
     assert.equal(fixtures, 2, 'second request comes from the cache')
+    const otherAlbum = await worker.request('aeri.lyrics', { ...input, album: 'Other Album' })
+    assert.deepEqual(otherAlbum, first)
+    assert.equal(fixtures, 4, 'album is part of the lyrics cache key')
     await worker.deactivate()
   } finally {
     globals.WebSocket = saved.WebSocket

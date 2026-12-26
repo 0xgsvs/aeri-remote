@@ -1,6 +1,13 @@
 // Aeri Remote HTML panel: now playing, cover art, transport/seek/volume, toggles, Up next,
 // lyrics and song search. The DOM is built once and updated in place so one-second position
 // pushes never replace the cover image or reset scroll positions.
+import {
+  createLyricClock,
+  createSearchRunner,
+  currentLyricPosition as clockPositionAt,
+  trackKey,
+  updateLyricClock as advanceLyricClock
+} from './panel-logic.js'
 
 const app = document.getElementById('app')
 const bridge = globalThis.orca?.plugin
@@ -40,7 +47,6 @@ let lyricsOpen = (() => {
 let connectedBuilt = false
 let offlineSig = ''
 let queueSig = ''
-let lastBadge = ''
 let lastTransport = ''
 let lastVolume = ''
 let lastCur = ''
@@ -59,19 +65,11 @@ let lyricsActiveIndex = -2
 let lyricsFollow = true
 let lyricsIgnoreScrollUntil = 0
 let lyricTickTimer = 0
-let lyricClock = {
-  valid: false,
-  trackKey: '',
-  position: 0,
-  at: 0,
-  playing: false,
-  lastBase: 0,
-  lastBaseAt: 0
-}
+let lyricClock = createLyricClock()
 let searchOpen = false
 let searchQuery = ''
 let search = { query: '', status: 'idle', songs: [], albums: [], artists: [], playlists: [], error: null }
-let searchSeq = 0
+const searchRunner = createSearchRunner()
 let searchDebounce = 0
 let searchNotice = ''
 let searchNoticeTimer = 0
@@ -129,11 +127,6 @@ function repeatLabel(repeat) {
 
 function coverKey() {
   return `${cover.id || ''}|${cover.url || ''}`
-}
-
-function trackKey(snapshot) {
-  if (snapshot.id) return `id:${snapshot.id}`
-  return `meta:${snapshot.title || ''}|${snapshot.artist || ''}|${snapshot.album || ''}|${snapshot.duration || 0}`
 }
 
 /* ------------------------------------------------------------------ offline */
@@ -254,7 +247,6 @@ function buildConnectedSkeleton() {
   connectedBuilt = true
   offlineSig = ''
   queueSig = ''
-  lastBadge = ''
   lastTransport = ''
   lastVolume = ''
   lastCur = ''
@@ -435,7 +427,6 @@ function updateConnected() {
     setText(badge, badgeText)
     if (badge.className !== badgeClass) badge.className = badgeClass
   }
-  lastBadge = badgeText
 
   setText($('title'), snapshot.title || 'Nothing playing')
   setText($('artist'), snapshot.artist || 'Unknown artist')
@@ -629,68 +620,19 @@ function scrollLyricsTo(line, smooth) {
 }
 
 function updateLyricClock(snapshot) {
-  const now = performance.now()
-  const key = trackKey(snapshot)
-  const base = Math.max(0, Number(snapshot.position) || 0)
-  const playing = Boolean(snapshot.playing)
-  const duration = Number(snapshot.duration) || 0
-  const clamp = (value) => {
-    const max = duration > 0 ? duration : Number.POSITIVE_INFINITY
-    return Math.max(0, Math.min(max, value))
-  }
-  if (!lyricClock.valid || lyricClock.trackKey !== key) {
-    lyricClock = {
-      valid: true,
-      trackKey: key,
-      position: clamp(base),
-      at: now,
-      playing,
-      lastBase: base,
-      lastBaseAt: now
-    }
-    return
-  }
-  const elapsed = lyricClock.playing ? Math.max(0, (now - lyricClock.at) / 1000) : 0
-  const estimate = clamp(lyricClock.position + Math.min(3, elapsed))
-  const baseChanged = lyricClock.lastBase !== base
-  const baseJumpedQuickly = baseChanged && now - lyricClock.lastBaseAt < 650
-  if (baseChanged) {
-    lyricClock.lastBase = base
-    lyricClock.lastBaseAt = now
-  }
-  if (Date.now() < seekPendingUntil) {
-    lyricClock.playing = playing
-    return
-  }
-  if (baseJumpedQuickly || Math.abs(base - estimate) > 1.35) {
-    lyricClock.position = clamp(base)
-    lyricClock.at = now
-    lyricClock.playing = playing
-    return
-  }
-  if (playing) {
-    if (!lyricClock.playing) {
-      lyricClock.position = estimate
-      lyricClock.at = now
-    }
-    lyricClock.playing = true
-  } else {
-    lyricClock.position = estimate
-    lyricClock.at = now
-    lyricClock.playing = false
-  }
+  lyricClock = advanceLyricClock(
+    lyricClock,
+    snapshot,
+    performance.now(),
+    Date.now() < seekPendingUntil
+  )
 }
 
 function currentLyricPosition() {
   const snapshot = state.snapshot
   if (!snapshot) return 0
   if (!lyricClock.valid || lyricClock.trackKey !== trackKey(snapshot)) updateLyricClock(snapshot)
-  const now = performance.now()
-  const elapsed = lyricClock.playing ? Math.min(3, Math.max(0, (now - lyricClock.at) / 1000)) : 0
-  const duration = Number(snapshot.duration) || 0
-  const position = lyricClock.position + elapsed
-  const max = duration > 0 ? duration : Number.POSITIVE_INFINITY
-  return Math.max(0, Math.min(max, position))
+  return clockPositionAt(lyricClock, snapshot, performance.now())
 }
 
 function setLyricPosition(position) {
@@ -1160,7 +1102,7 @@ function showSearchNotice(message, sticky = false) {
 
 function clearSearch() {
   cancelSearchDebounce()
-  searchSeq++
+  searchRunner.invalidate()
   resetSearchNavigation()
   searchQuery = ''
   searchNotice = ''
@@ -1180,15 +1122,11 @@ function clearSearch() {
   renderSearchView()
 }
 
-function setSearchOpen(next) {
-  searchOpen = Boolean(next)
+function setSearchOpen() {
+  searchOpen = true
   const panel = $('panel')
-  if (panel) panel.classList.toggle('searching', searchOpen)
-  if (searchOpen) {
-    renderSearchView()
-  } else {
-    resetSearchNavigation()
-  }
+  if (panel) panel.classList.toggle('searching', true)
+  renderSearchView()
 }
 
 function cancelSearchDebounce() {
@@ -1205,6 +1143,7 @@ function scheduleSearch() {
     clearSearch()
     return
   }
+  searchRunner.invalidate()
   if (search.query !== query) {
     search = { query, status: 'loading', songs: [], albums: [], artists: [], playlists: [], error: null }
     renderSearchView()
@@ -1219,24 +1158,26 @@ async function runSearch(query) {
   cancelSearchDebounce()
   const clean = String(query || '').trim()
   if (!clean) return
-  const seq = ++searchSeq
   resetSearchNavigation()
   search = { query: clean, status: 'loading', songs: [], albums: [], artists: [], playlists: [], error: null }
   renderSearchView()
-  try {
-    const result = await request('aeri.search', { query: clean })
-    if (seq !== searchSeq) return
-    const songs = Array.isArray(result?.songs) ? result.songs : []
-    const albums = Array.isArray(result?.albums) ? result.albums : []
-    const artists = Array.isArray(result?.artists) ? result.artists : []
-    const playlists = Array.isArray(result?.playlists) ? result.playlists : []
-    const error = typeof result?.error === 'string' && result.error ? result.error : null
-    search = { query: clean, status: error ? 'error' : 'loaded', songs, albums, artists, playlists, error }
-  } catch (error) {
-    if (seq !== searchSeq) return
-    search = { query: clean, status: 'error', songs: [], albums: [], artists: [], playlists: [], error: errorText(error) }
-  }
-  renderSearchView()
+  await searchRunner.run(
+    clean,
+    (value) => request('aeri.search', { query: value }),
+    (result, error) => {
+      if (error) {
+        search = { query: clean, status: 'error', songs: [], albums: [], artists: [], playlists: [], error: errorText(error) }
+      } else {
+        const songs = Array.isArray(result?.songs) ? result.songs : []
+        const albums = Array.isArray(result?.albums) ? result.albums : []
+        const artists = Array.isArray(result?.artists) ? result.artists : []
+        const playlists = Array.isArray(result?.playlists) ? result.playlists : []
+        const message = typeof result?.error === 'string' && result.error ? result.error : null
+        search = { query: clean, status: message ? 'error' : 'loaded', songs, albums, artists, playlists, error: message }
+      }
+      renderSearchView()
+    }
+  )
 }
 
 function checkPendingPlay(snapshot) {
@@ -1604,7 +1545,7 @@ app.addEventListener('input', (event) => {
       return
     }
     resetSearchNavigation()
-    setSearchOpen(true)
+    setSearchOpen()
     scheduleSearch()
   }
 })

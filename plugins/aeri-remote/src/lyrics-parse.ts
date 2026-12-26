@@ -8,6 +8,14 @@ function asRecord(value: unknown): JsonRecord | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : null
 }
 
+const MAX_CODE_POINT = 0x10ffff
+
+function codePointOrMatch(code: number, match: string): string {
+  return Number.isInteger(code) && code >= 0 && code <= MAX_CODE_POINT
+    ? String.fromCodePoint(code)
+    : match
+}
+
 export function decodeXml(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (match, entity: string) => {
     const lower = entity.toLowerCase()
@@ -17,12 +25,10 @@ export function decodeXml(text: string): string {
     if (lower === 'quot') return '"'
     if (lower === 'apos') return "'"
     if (lower.startsWith('#x')) {
-      const code = Number.parseInt(lower.slice(2), 16)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : match
+      return codePointOrMatch(Number.parseInt(lower.slice(2), 16), match)
     }
     if (lower.startsWith('#')) {
-      const code = Number.parseInt(lower.slice(1), 10)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : match
+      return codePointOrMatch(Number.parseInt(lower.slice(1), 10), match)
     }
     return match
   })
@@ -52,6 +58,13 @@ function attrEnding(attrs: Record<string, string>, suffix: string): string | nul
   return key ? attrs[key] : null
 }
 
+function parseNumeric(text: string): number | null {
+  const trimmed = text.trim()
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) return null
+  const value = Number(trimmed)
+  return Number.isFinite(value) ? value : null
+}
+
 function parseSeconds(value: string): number | null {
   const trimmed = value.trim()
   if (!trimmed) return null
@@ -62,31 +75,41 @@ function parseSeconds(value: string): number | null {
     ['s', 1]
   ] as const) {
     if (trimmed.endsWith(suffix)) {
-      const numeric = trimmed.slice(0, -suffix.length)
-      if (numeric && /^[0-9.]+$/.test(numeric)) {
-        const value = Number(numeric)
-        return Number.isFinite(value) ? value * mult : null
-      }
+      const numeric = parseNumeric(trimmed.slice(0, -suffix.length))
+      if (numeric !== null) return numeric * mult
     }
   }
-  const parts = trimmed.split(':').map((part) => Number(part.replace(/[^0-9.]/g, '')))
-  if (parts.some((part) => !Number.isFinite(part))) return null
-  if (parts.length === 1) return parts[0]
-  if (parts.length === 2) return parts[0] * 60 + parts[1]
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
-  return null
+  const rawParts = trimmed.split(':')
+  if (rawParts.length > 3) return null
+  const parts = rawParts.map(parseNumeric)
+  if (parts.some((part) => part === null)) return null
+  const nums = parts as number[]
+  if (nums.length === 1) return nums[0]
+  if (nums.length === 2) return nums[0] * 60 + nums[1]
+  return nums[0] * 3600 + nums[1] * 60 + nums[2]
 }
 
-function parseLineClock(value: string): number | null {
-  const trimmed = value.trim()
-  const match = /^(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?$/.exec(trimmed)
-  if (!match) return null
-  const minutes = Number(match[1])
-  const seconds = Number(match[2])
-  const fraction = match[3]
-    ? Number(match[3].length === 1 ? `${match[3]}00` : match[3].length === 2 ? `${match[3]}0` : match[3]) / 1000
-    : 0
-  return minutes * 60 + seconds + fraction
+function fractionSeconds(fraction: string | undefined): number {
+  if (!fraction) return 0
+  const padded =
+    fraction.length === 1 ? `${fraction}00` : fraction.length === 2 ? `${fraction}0` : fraction
+  return Number(padded.slice(0, 3)) / 1000
+}
+
+function lineClockFromParts(minutes: string, seconds: string, fraction?: string): number {
+  return Number(minutes) * 60 + Number(seconds) + fractionSeconds(fraction)
+}
+
+export function parseLrcLineStamps(rawLine: string): { times: number[]; body: string } {
+  const stamp = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g
+  const times: number[] = []
+  let lastEnd = 0
+  let match: RegExpExecArray | null
+  while ((match = stamp.exec(rawLine)) !== null) {
+    times.push(lineClockFromParts(match[1], match[2], match[3]))
+    lastEnd = stamp.lastIndex
+  }
+  return { times, body: rawLine.slice(lastEnd) }
 }
 
 type RawWord = { start: number | null; end: number | null; text: string }
@@ -263,7 +286,7 @@ function skipQrcLine(text: string, title: string, artist: string, index: number)
     return true
   }
   if (
-    /^(lyrics|composed|produced|written|arranged|mixed|mastered|vocals?|guitar|bass|drums|作词|作詞|作曲|编曲|編曲|制作|製作|词|曲|词曲|詞曲)\b/i.test(
+    /^(lyrics|composed|produced|written|arranged|mixed|mastered|vocals?|guitar|bass|drums|作词|作詞|作曲|编曲|編曲|制作|製作|词|曲|词曲|詞曲)(?![a-z0-9_])/i.test(
       trimmed
     )
   ) {
@@ -324,20 +347,10 @@ export function parseQrc(
 
 /** Parse LRC including enhanced `<mm:ss.xx>` word timestamps. */
 export function parseEnhancedLrc(text: string, durationSeconds = 0): AeriLyricLine[] {
-  const lines: AeriLyricLine[] = []
-  const lineStamp = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g
+  const entries: { line: AeriLyricLine; rawWords: RawWord[] }[] = []
   for (const rawLine of text.split(/\r?\n/)) {
-    lineStamp.lastIndex = 0
-    const times: number[] = []
-    let match: RegExpExecArray | null
-    let lastEnd = 0
-    while ((match = lineStamp.exec(rawLine)) !== null) {
-      const time = parseLineClock(`${match[1]}:${match[2]}${match[3] ? `.${match[3]}` : ''}`)
-      if (time !== null) times.push(time)
-      lastEnd = lineStamp.lastIndex
-    }
+    const { times, body } = parseLrcLineStamps(rawLine)
     if (times.length === 0) continue
-    const body = rawLine.slice(lastEnd)
     const wordStamp = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g
     const words: RawWord[] = []
     let lastWordEnd = 0
@@ -349,7 +362,7 @@ export function parseEnhancedLrc(text: string, durationSeconds = 0): AeriLyricLi
       const before = decodeXml(body.slice(lastWordEnd, wm.index))
       if (words.length > 0) words[words.length - 1].text += before
       else pendingWordText += before
-      const start = parseLineClock(`${wm[1]}:${wm[2]}${wm[3] ? `.${wm[3]}` : ''}`)
+      const start = lineClockFromParts(wm[1], wm[2], wm[3])
       words.push({ start, end: null, text: '' })
       lastWordEnd = wordStamp.lastIndex
     }
@@ -360,40 +373,51 @@ export function parseEnhancedLrc(text: string, durationSeconds = 0): AeriLyricLi
     }
     const plainText = decodeXml(body.replace(/<[^>]*>/g, '')).trim()
     if (!plainText) continue
-    for (const time of times) {
-      const entry: AeriLyricLine = { time, text: plainText }
-      if (hasWords && words.length > 0) {
-        const lineEnd =
-          durationSeconds > time ? durationSeconds : time + 10
-        const nextLineTime = times.length > 1 ? time + 0.05 : lineEnd
-        const normalized = normalizeWords(words, time, Math.min(lineEnd, nextLineTime))
-        // Give the last word room up to the following line in a second pass below.
-        if (normalized.length > 0) entry.words = normalized
-      }
-      lines.push(entry)
-    }
-  }
-  lines.sort((a, b) => (a.time ?? 0) - (b.time ?? 0))
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    const next = i + 1 < lines.length ? lines[i + 1].time : durationSeconds
-    const nextTime = next !== null && next !== undefined ? next : (line.time ?? 0) + 10
-    const lineEnd = Math.max(line.time ?? 0, nextTime)
-    if (line.end === undefined && lineEnd > (line.time ?? 0)) line.end = lineEnd
-    if (line.words && line.words.length > 0) {
-      for (let w = 0; w < line.words.length; w++) {
-        const word = line.words[w]
-        const following = line.words[w + 1]?.start ?? lineEnd
-        if (word.end <= word.start || word.end > following) {
-          word.end = Math.max(word.start + 0.05, following)
+    let wordIndex = -1
+    if (hasWords && words.length > 0) {
+      const wordTime = words[0].start
+      let best = Number.POSITIVE_INFINITY
+      if (wordTime !== null) {
+        for (let i = 0; i < times.length; i++) {
+          const distance = Math.abs(times[i] - wordTime)
+          if (distance < best) {
+            best = distance
+            wordIndex = i
+          }
         }
       }
-      if (line.words.length > 0 && line.words[0].start < (line.time ?? 0)) {
-        line.time = line.words[0].start
+    }
+    for (let i = 0; i < times.length; i++) {
+      entries.push({
+        line: { time: times[i], text: plainText },
+        rawWords: i === wordIndex ? words : []
+      })
+    }
+  }
+  entries.sort((a, b) => (a.line.time ?? 0) - (b.line.time ?? 0))
+  for (let i = 0; i < entries.length; i++) {
+    const { line, rawWords } = entries[i]
+    const time = line.time ?? 0
+    const next = i + 1 < entries.length ? entries[i + 1].line.time : durationSeconds
+    const nextTime = next !== null && next !== undefined ? next : time + 10
+    const lineEnd = Math.max(time, nextTime)
+    if (line.end === undefined && lineEnd > time) line.end = lineEnd
+    if (rawWords.length > 0) {
+      const words = normalizeWords(rawWords, time, lineEnd)
+      if (words.length > 0) {
+        line.words = words
+        if (words[0].start < time) line.time = words[0].start
+        for (let w = 0; w < words.length; w++) {
+          const word = words[w]
+          const following = words[w + 1]?.start ?? lineEnd
+          if (word.end <= word.start || word.end > following) {
+            word.end = Math.max(word.start + 0.05, following)
+          }
+        }
       }
     }
   }
-  return lines
+  return entries.map((entry) => entry.line)
 }
 
 export type StreamProvider = {
